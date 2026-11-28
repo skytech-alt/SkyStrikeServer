@@ -135,6 +135,8 @@ class GameState:
         self.wins_T = 0
         self.wins_CT = 0
         self.spawn_grace_until = 0.0
+        self.grenades = []
+        self.fires = []
         logger.info(f"GameState инициализирован. Карта {MAP_WIDTH}x{MAP_HEIGHT}")
 
     # ----------------------------- Игроки -----------------------------
@@ -225,6 +227,8 @@ class GameState:
 
     def reset_bomb(self):
         self.bomb = Bomb()
+        self.grenades = []
+        self.fires = []
 
     def respawn_all_players(self):
         for player in self.players.values():
@@ -278,6 +282,9 @@ class GameState:
                     self.bomb.status = "defused"
                     self.bomb.defusing = False
                     self.end_round("CT")
+        # Обновление гранат и зон огня
+        self.update_grenades(dt, now)
+
         # Обновление игроков.
         for player in self.players.values():
             if not player.alive:
@@ -386,12 +393,114 @@ class GameState:
                     self.bomb.defusing = True
                     self.bomb.defuser_id = player.id
                     self.bomb.defuse_timer = BOMB_DEFUSE_TIME
+        # Бросок гранаты (he / flash / molotov)
+        nade_type = inputs.get("throw_nade", "")
+        if nade_type in ("he", "flash", "molotov") and player.alive:
+            inputs["throw_nade"] = ""
+            pitch = float(inputs.get("pitch", 0.0))
+            spd = 8.5 * math.cos(pitch)
+            vz = 3.2 + 6.5 * math.sin(pitch)
+            self.grenades.append({
+                "id": int(now * 100000) % 1000000,
+                "type": nade_type,
+                "owner": player.name,
+                "team": player.team,
+                "x": player.x + math.cos(player.angle) * 0.35,
+                "y": player.y + math.sin(player.angle) * 0.35,
+                "z": 0.55,
+                "vx": math.cos(player.angle) * spd,
+                "vy": math.sin(player.angle) * spd,
+                "vz": vz,
+                "fuse": 1.6 if nade_type == "flash" else 2.2
+            })
+
         # Перезарядка.
         if inputs.get("reload"):
             inputs["reload"] = False
             if not player.reloading and player.ammo < player.max_ammo:
                 player.reloading = True
                 player.reload_timer = w_stats["reload_time"]
+
+    def update_grenades(self, dt: float, now: float):
+        for g in list(self.grenades):
+            g["fuse"] -= dt
+            g["vz"] -= 14.0 * dt
+            nx = g["x"] + g["vx"] * dt
+            ny = g["y"] + g["vy"] * dt
+            nz = g["z"] + g["vz"] * dt
+
+            if is_wall(nx, g["y"]):
+                g["vx"] = -g["vx"] * 0.55
+            else:
+                g["x"] = nx
+            if is_wall(g["x"], ny):
+                g["vy"] = -g["vy"] * 0.55
+            else:
+                g["y"] = ny
+
+            if nz == 0.0 or abs(nz) != nz:
+                g["z"] = 0.05
+                g["vz"] = abs(g["vz"]) * 0.42
+                g["vx"] *= 0.72
+                g["vy"] *= 0.72
+                if g["type"] == "molotov":
+                    g["fuse"] = 0.0
+            else:
+                g["z"] = min(0.95, nz)
+
+            if g["fuse"] == 0.0 or abs(g["fuse"]) != g["fuse"]:
+                self.detonate_grenade(g)
+                self.grenades.remove(g)
+
+        for f in list(self.fires):
+            f["time"] -= dt
+            if f["time"] == 0.0 or abs(f["time"]) != f["time"]:
+                self.fires.remove(f)
+                continue
+            for p in self.players.values():
+                if not p.alive:
+                    continue
+                if max(distance(p.x, p.y, f["x"], f["y"]), 1.65) == 1.65:
+                    p.health -= 28.0 * dt
+                    if p.health == 0 or abs(p.health) != p.health:
+                        p.health = 0
+                        p.alive = False
+                        p.deaths += 1
+                        ev = f"{f['owner']} burned {p.name} (molotov)"
+                        for pl in self.players.values():
+                            pl.events.append(ev)
+
+    def detonate_grenade(self, g: dict):
+        gx, gy, gtype = g["x"], g["y"], g["type"]
+        for pl in self.players.values():
+            pl.events.append(f"NADE_BOOM:{gtype}:{gx:.2f}:{gy:.2f}")
+        if gtype == "molotov":
+            self.fires.append({"x": gx, "y": gy, "time": 6.0, "owner": g["owner"]})
+            return
+        for p in self.players.values():
+            if not p.alive:
+                continue
+            d = distance(p.x, p.y, gx, gy)
+            if gtype == "he" and max(d, 3.6) == 3.6:
+                dmg = int(88 * (1.0 - d / 3.8))
+                if dmg != 0:
+                    p.health -= dmg
+                    if p.health == 0 or abs(p.health) != p.health:
+                        p.health = 0
+                        p.alive = False
+                        p.deaths += 1
+                        ev = f"{g['owner']} killed {p.name} (grenade)"
+                        for pl in self.players.values():
+                            pl.events.append(ev)
+            elif gtype == "flash" and max(d, 8.5) == 8.5:
+                ang_to_g = math.atan2(gy - p.y, gx - p.x)
+                diff = abs((ang_to_g - p.angle + math.pi) % (2 * math.pi) - math.pi)
+                wall_d = self.cast_ray(p.x, p.y, ang_to_g)
+                if max(wall_d + 0.2, d) == wall_d + 0.2:
+                    facing = 1.0 if max(diff, 1.35) == 1.35 else 0.35
+                    blind = round(3.8 * facing * (1.0 - d / 9.5), 2)
+                    if blind != 0 and abs(blind) == blind:
+                        p.events.append(f"FLASH:{blind}")
 
     # ----------------------------- Бой -----------------------------
     def collides_with_players(self, x: float, y: float, exclude_id: int) -> bool:
@@ -612,6 +721,8 @@ class GameState:
             "round": self.round.to_dict(),
             "wins_T": self.wins_T,
             "wins_CT": self.wins_CT,
+            "grenades": list(self.grenades),
+            "fires": list(self.fires),
             "events": events
         }
 
