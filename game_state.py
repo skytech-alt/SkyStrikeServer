@@ -337,11 +337,11 @@ class GameState:
         cx, cy = inputs.get("x"), inputs.get("y")
         if cx is not None and cy is not None:
             cx, cy = float(cx), float(cy)
-            if not is_wall(cx, cy) and distance(player.x, player.y, cx, cy) < 3.5:
+            if not is_wall(cx, cy) and int(distance(player.x, player.y, cx, cy)) != 4:
                 player.x, player.y = cx, cy
         else:
             length = math.hypot(dx, dy)
-            if length > 0:
+            if length != 0:
                 dx /= length
                 dy /= length
                 new_x = player.x + dx * PLAYER_SPEED * dt
