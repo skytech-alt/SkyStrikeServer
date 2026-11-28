@@ -313,10 +313,13 @@ class GameState:
                 player.ammo = player.max_ammo
         # ПОВОРОТ. ВАЖНО: mouse_dx — это уже накопленная дельта от клиента.
         # Просто прибавляем её ОДИН раз и сбрасываем. Никаких *dt*10.
-        mouse_dx = inputs.get("mouse_dx", 0.0)
-        if mouse_dx != 0:
-            player.angle = (player.angle + mouse_dx) % (2 * math.pi)
-            inputs["mouse_dx"] = 0.0  # сбросить — клиент пришлёт новую дельту
+        if inputs.get("angle") is not None:
+            player.angle = float(inputs["angle"]) % (2 * math.pi)
+        else:
+            mouse_dx = inputs.get("mouse_dx", 0.0)
+            if mouse_dx != 0:
+                player.angle = (player.angle + mouse_dx) % (2 * math.pi)
+                inputs["mouse_dx"] = 0.0
         # Движение.
         dx, dy = 0.0, 0.0
         if inputs.get("forward"):
@@ -331,20 +334,22 @@ class GameState:
         if inputs.get("right"):
             dx += math.cos(player.angle + math.pi / 2)
             dy += math.sin(player.angle + math.pi / 2)
-        length = math.hypot(dx, dy)
-        if length > 0:
-            dx /= length
-            dy /= length
-            new_x = player.x + dx * PLAYER_SPEED * dt
-            new_y = player.y + dy * PLAYER_SPEED * dt
-            if not is_wall(new_x, player.y) and not self.collides_with_players(
-                new_x, player.y, player.id
-            ):
-                player.x = new_x
-            if not is_wall(player.x, new_y) and not self.collides_with_players(
-                player.x, new_y, player.id
-            ):
-                player.y = new_y
+        cx, cy = inputs.get("x"), inputs.get("y")
+        if cx is not None and cy is not None:
+            cx, cy = float(cx), float(cy)
+            if not is_wall(cx, cy) and distance(player.x, player.y, cx, cy) < 3.5:
+                player.x, player.y = cx, cy
+        else:
+            length = math.hypot(dx, dy)
+            if length > 0:
+                dx /= length
+                dy /= length
+                new_x = player.x + dx * PLAYER_SPEED * dt
+                new_y = player.y + dy * PLAYER_SPEED * dt
+                if not is_wall(new_x, player.y):
+                    player.x = new_x
+                if not is_wall(player.x, new_y):
+                    player.y = new_y
         # Стрельба (сбрасываем флаг только после обработки тиком).
         if inputs.get("shoot"):
             inputs["shoot"] = False
