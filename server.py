@@ -1,4 +1,13 @@
 # server.py
+# SkyStrike Server — версия 0.7.0
+# Исправления:
+# - Один общий GameState.
+# - Раунд начинается только при наличии T и CT.
+# - Раунд не завершается, пока одна из команд отсутствует.
+# - AFK/отключение через 30 секунд, а не 5.
+# - Счёт побед не сбрасывается при пустом лобби.
+# - События убийств выдаются каждому игроку отдельно.
+
 import os
 import time
 import asyncio
@@ -6,88 +15,163 @@ import logging
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
+
 from game_state import GameState
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# Единое состояние игры для всего процесса.
+# ВАЖНО: сервер должен запускаться с ОДНИМ worker-процессом.
 game = GameState()
+
 UPDATE_INTERVAL = 0.05
 
-app = FastAPI()
+app = FastAPI(title="SkyStrike Server")
 
-# Модели запросов
+
+# ----------------------------- Модели запросов -----------------------------
+
 class ConnectReq(BaseModel):
     name: str
     team: Optional[str] = None
+
 
 class ActionReq(BaseModel):
     player_id: int
     inputs: Dict[str, Any]
 
-# Эндпоинты
+
+# ----------------------------- Эндпоинты -----------------------------
+
 @app.post("/connect")
 async def connect(req: ConnectReq):
     name = req.name.strip()
+
     if not name:
-        raise HTTPException(400, "Empty name")
+        raise HTTPException(status_code=400, detail="Empty name")
+
     player = game.add_player(name, req.team)
+
     if player is None:
-        raise HTTPException(400, "Name already taken")
+        raise HTTPException(status_code=400, detail="Name already taken")
+
     state = game.get_state(player.id)
-    state['player_id'] = player.id
-    logger.info(f"Подключение: {name} (ID {player.id})")
+    state["player_id"] = player.id
+
+    logger.info(
+        f"Подключение: {name} (ID {player.id}, команда {player.team}), "
+        f"всего игроков: {len(game.players)}"
+    )
+
     return state
+
 
 @app.post("/action")
 async def action(req: ActionReq):
-    p = game.get_player(req.player_id)
-    if not p:
-        raise HTTPException(404, "Player not found")
-    p.inputs = req.inputs
-    p.last_action_time = time.time()
+    player = game.get_player(req.player_id)
+
+    if not player:
+        raise HTTPException(status_code=404, detail="Player not found")
+
+    # Клиент активен: обновляем время последнего действия.
+    # Это защищает от ложного AFK-кика.
+    player.last_action_time = time.time()
+
+    # Не даём клиенту подменить служебные поля.
+    safe_inputs = {
+        "forward": bool(req.inputs.get("forward", False)),
+        "backward": bool(req.inputs.get("backward", False)),
+        "left": bool(req.inputs.get("left", False)),
+        "right": bool(req.inputs.get("right", False)),
+        "mouse_dx": float(req.inputs.get("mouse_dx", 0.0)),
+        "mouse_dy": float(req.inputs.get("mouse_dy", 0.0)),
+        "shoot": bool(req.inputs.get("shoot", False)),
+        "bomb": bool(req.inputs.get("bomb", False)),
+        "defuse": bool(req.inputs.get("defuse", False)),
+        "reload": bool(req.inputs.get("reload", False)),
+        "paused": bool(req.inputs.get("paused", False)),
+    }
+
+    player.inputs = safe_inputs
+
     return game.get_state(req.player_id)
+
 
 @app.get("/state")
 async def state(player_id: int):
+    if not game.get_player(player_id):
+        raise HTTPException(status_code=404, detail="Player not found")
+
     return game.get_state(player_id)
+
 
 @app.get("/heal")
 async def heal():
-    return {"status": "alive", "timestamp": time.time()}
+    return {
+        "status": "alive",
+        "timestamp": time.time(),
+        "players": len(game.players),
+        "round_phase": game.round.phase,
+    }
+
 
 @app.get("/players")
 async def get_players():
-    return {"players": [p.to_dict() for p in game.players.values()]}
+    return {
+        "players": [player.to_dict() for player in game.players.values()]
+    }
+
 
 @app.get("/stats")
 async def stats():
     return game.get_stats()
+
 
 @app.post("/reset")
 async def reset():
     game.reset_round()
     return {"ok": True}
 
-# Фоновый цикл (запускается при старте)
+
+@app.post("/disconnect")
+async def disconnect(player_id: int):
+    game.remove_player(player_id)
+    return {"ok": True}
+
+
+# ----------------------------- Игровой цикл -----------------------------
+
 async def game_loop():
     while True:
         try:
             game.update(UPDATE_INTERVAL)
         except Exception as e:
-            logger.error(f"Ошибка в игровом цикле: {e}")
+            logger.exception(f"Ошибка в игровом цикле: {e}")
+
         await asyncio.sleep(UPDATE_INTERVAL)
+
 
 @app.on_event("startup")
 async def startup():
     asyncio.create_task(game_loop())
-    logger.info("Сервер запущен, игровой цикл активен")
+    logger.info("SkyStrike Server запущен, игровой цикл активен")
+
 
 @app.on_event("shutdown")
 async def shutdown():
-    logger.info("Сервер останавливается")
+    logger.info("SkyStrike Server останавливается")
+
 
 if __name__ == "__main__":
     import uvicorn
+
     port = int(os.environ.get("PORT", 8080))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+
+    # Явно один worker: игровое состояние должно существовать в одном процессе.
+    uvicorn.run(
+        app,
+        host="0.0.0.0",
+        port=port,
+        workers=1
+    )
