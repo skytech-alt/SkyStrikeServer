@@ -453,7 +453,7 @@ class GameState:
             base_dmg = w_stats["damage"]
             damage = int(base_dmg * 2.5) if hit_head else base_dmg
             hit_player.health -= damage
-            shooter.events.append("HEADHIT" if hit_head else "HIT")
+            shooter.events.append(f"DMG:{hit_player.name}:{damage}:{'1' if hit_head else '0'}")
             logger.info(
                 f"ПОПАДАНИЕ: {shooter.name} -> {hit_player.name}, "
                 f"урон {damage}, HP цели {hit_player.health}"
