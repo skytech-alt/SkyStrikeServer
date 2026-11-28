@@ -70,18 +70,16 @@ async def connect(req: ConnectReq):
 @app.post("/action")
 async def action(req: ActionReq):
     player = game.get_player(req.player_id)
-
     if not player:
         raise HTTPException(status_code=404, detail="Player not found")
 
-    player.last_action_time = time.time()
+    now = time.time()
+    player.last_action_time = now
 
-    # Сохраняем реальный пинг, замеренный клиентом
     client_ping = float(req.inputs.get("ping_ms", 0.0))
     if client_ping > 0:
         player.ping_ms = client_ping if player.ping_ms == 0 else (player.ping_ms * 0.7 + client_ping * 0.3)
 
-    # Накапливаем mouse_dx и одноразовые кнопки, чтобы фоновый game_loop их не потерял
     prev_dx = player.inputs.get("mouse_dx", 0.0)
     prev_shoot = player.inputs.get("shoot", False)
     prev_reload = player.inputs.get("reload", False)
@@ -92,8 +90,6 @@ async def action(req: ActionReq):
         "left": bool(req.inputs.get("left", False)),
         "right": bool(req.inputs.get("right", False)),
         "mouse_dx": prev_dx + float(req.inputs.get("mouse_dx", 0.0)),
-        "angle": req.inputs.get("angle"),
-        "angle": req.inputs.get("angle"),
         "mouse_dy": float(req.inputs.get("mouse_dy", 0.0)),
         "shoot": prev_shoot or bool(req.inputs.get("shoot", False)),
         "bomb": bool(req.inputs.get("bomb", False)),
@@ -101,7 +97,18 @@ async def action(req: ActionReq):
         "reload": prev_reload or bool(req.inputs.get("reload", False)),
         "paused": bool(req.inputs.get("paused", False)),
         "weapon": str(req.inputs.get("weapon", player.weapon)),
+        "angle": req.inputs.get("angle"),
+        "x": req.inputs.get("x"),
+        "y": req.inputs.get("y"),
     }
+
+    # Если фоновый цикл замер — тикаем вручную
+    if not hasattr(game, "_last_upd"):
+        game._last_upd = now
+    dt = now - game._last_upd
+    if dt >= 0.02:
+        game._last_upd = now
+        game.update(min(0.2, dt))
 
     return game.get_state(req.player_id)
 
