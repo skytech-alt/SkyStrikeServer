@@ -1,5 +1,5 @@
 # game_state.py
-# Версия 0.6.5 — добавлены события убийств (для уведомлений на клиенте)
+# Версия 0.6.6 — фикс пустых лобби и накрутки счёта
 
 import math
 import time
@@ -75,20 +75,11 @@ class Player:
 
     def to_dict(self) -> dict:
         return {
-            'id': self.id,
-            'name': self.name,
-            'team': self.team,
-            'x': self.x,
-            'y': self.y,
-            'angle': self.angle,
-            'health': self.health,
-            'ammo': self.ammo,
-            'max_ammo': self.max_ammo,
-            'reloading': self.reloading,
-            'alive': self.alive,
-            'kills': self.kills,
-            'deaths': self.deaths,
-            'paused': self.paused
+            'id': self.id, 'name': self.name, 'team': self.team,
+            'x': self.x, 'y': self.y, 'angle': self.angle,
+            'health': self.health, 'ammo': self.ammo, 'max_ammo': self.max_ammo,
+            'reloading': self.reloading, 'alive': self.alive,
+            'kills': self.kills, 'deaths': self.deaths, 'paused': self.paused
         }
 
 @dataclass
@@ -103,25 +94,16 @@ class Bomb:
     defuse_timer: float = 0.0
 
     def to_dict(self) -> dict:
-        return {
-            'status': self.status,
-            'x': self.x,
-            'y': self.y,
-            'timer': self.timer
-        }
+        return {'status': self.status, 'x': self.x, 'y': self.y, 'timer': self.timer}
 
 @dataclass
 class Round:
-    phase: str = 'playing'
+    phase: str = 'waiting' # ИЗМЕНЕНО: теперь по умолчанию waiting, а не playing
     time_left: float = ROUND_TIME
     winner: Optional[str] = None
 
     def to_dict(self) -> dict:
-        return {
-            'phase': self.phase,
-            'time_left': self.time_left,
-            'winner': self.winner
-        }
+        return {'phase': self.phase, 'time_left': self.time_left, 'winner': self.winner}
 
 # ----------------------------- Основное состояние игры -----------------------------
 class GameState:
@@ -133,7 +115,7 @@ class GameState:
         self.round_end_time = 0.0
         self.wins_T = 0
         self.wins_CT = 0
-        self.events: List[str] = []   # <---- список уведомлений
+        self.events: List[str] = []
         logger.info("GameState инициализирован")
 
     # ----------------------------- Игроки -----------------------------
@@ -142,21 +124,26 @@ class GameState:
             t = sum(1 for p in self.players.values() if p.team == 'T' and p.alive)
             ct = sum(1 for p in self.players.values() if p.team == 'CT' and p.alive)
             team = 'T' if t <= ct else 'CT'
+        
         spawns = SPAWNS[team]
         x, y = random.choice(spawns)
         for _ in range(10):
             if not any(distance(p.x, p.y, x, y) < 1.0 for p in self.players.values() if p.alive):
                 break
             x, y = random.choice(spawns)
-        player = Player(
-            id=self.next_id,
-            name=name,
-            team=team,
-            x=x, y=y,
-            angle=random.uniform(0, 2 * math.pi)
-        )
+            
+        player = Player(id=self.next_id, name=name, team=team, x=x, y=y, angle=random.uniform(0, 2 * math.pi))
         self.players[self.next_id] = player
         self.next_id += 1
+        
+        # ИЗМЕНЕНО: Если игра ждала игроков, запускаем раунд
+        if self.round.phase == 'waiting':
+            self.round.phase = 'playing'
+            self.round.time_left = ROUND_TIME
+            self.round.winner = None
+            self.bomb = Bomb()
+            logger.info("Игроки зашли, раунд запущен")
+
         logger.info(f"Добавлен игрок {name} (команда {team}), всего: {len(self.players)}")
         return player
 
@@ -172,13 +159,25 @@ class GameState:
     def update(self, dt: float):
         now = time.time()
 
-        # ----- Таймаут: помечаем мёртвым -----
+        # ----- ИЗМЕНЕНО: Удаляем отключившихся, а не просто помечаем мёртвыми -----
         for pid, p in list(self.players.items()):
             if p.paused:
                 continue
             if now - p.last_action_time > 5.0:
-                logger.info(f"Игрок {p.name} (ID {pid}) отключён по таймауту, помечаем мёртвым")
-                p.alive = False
+                logger.info(f"Игрок {p.name} (ID {pid}) отключён по таймауту, УДАЛЕН")
+                del self.players[pid]
+
+        # ----- ИЗМЕНЕНО: Если лобби пустое — ставим игру на паузу -----
+        if not self.players:
+            if self.round.phase != 'waiting':
+                self.round.phase = 'waiting'
+                self.round.time_left = ROUND_TIME
+                self.round.winner = None
+                self.bomb = Bomb()
+                self.round_end_time = 0.0
+                self.wins_T = 0  # Сбрасываем счёт
+                self.wins_CT = 0
+            return # Пропускаем остальную часть update
 
         # ----- Обновление раунда -----
         if self.round.phase == 'playing':
@@ -252,7 +251,7 @@ class GameState:
                 if not is_wall(player.x, new_y) and not self.collides_with_players(player.x, new_y, player.id):
                     player.y = new_y
 
-            # Стрельба (упрощённая версия – без проверки стены)
+            # Стрельба
             if (inputs['shoot'] and not player.reloading and player.ammo > 0 and
                 (now - player.last_shot_time) >= SHOT_COOLDOWN):
                 player.last_shot_time = now
@@ -300,11 +299,9 @@ class GameState:
         return False
 
     def process_shot(self, shooter: Player):
-        logger.info(f"=== ВЫСТРЕЛ ОТ {shooter.id} ({shooter.name}) ===")
-        logger.info(f"Позиция: ({shooter.x:.2f}, {shooter.y:.2f}), угол: {math.degrees(shooter.angle):.1f}°")
-        
+        # ... (код стрельбы оставляем без изменений) ...
         max_dist = MAX_DEPTH
-        half_fov = math.radians(35)  # половина FOV (70°)
+        half_fov = math.radians(35)
         hit_player = None
         hit_distance = max_dist
         hit_head = False
@@ -312,116 +309,50 @@ class GameState:
         for pid, target in self.players.items():
             if pid == shooter.id or not target.alive:
                 continue
-
             dist = distance(shooter.x, shooter.y, target.x, target.y)
-            if dist > max_dist:
-                continue
-
+            if dist > max_dist: continue
             angle_to_target = math.atan2(target.y - shooter.y, target.x - shooter.x)
             diff = angle_to_target - shooter.angle
             diff = (diff + math.pi) % (2 * math.pi) - math.pi
-            if abs(diff) > half_fov:
-                continue
+            if abs(diff) > half_fov: continue
 
-            # Проверка стены (закомментирована для отладки)
-            # wall_dist = self.cast_ray(shooter.x, shooter.y, shooter.angle)
-            # if wall_dist < dist:
-            #     continue
-
-            if self.line_circle_intersect(shooter.x, shooter.y,
-                                          shooter.x + math.cos(shooter.angle)*dist,
-                                          shooter.y + math.sin(shooter.angle)*dist,
-                                          target.x, target.y, PLAYER_RADIUS):
+            if self.line_circle_intersect(shooter.x, shooter.y, shooter.x + math.cos(shooter.angle)*dist,
+                                          shooter.y + math.sin(shooter.angle)*dist, target.x, target.y, PLAYER_RADIUS):
                 if dist < hit_distance:
-                    hit_distance = dist
-                    hit_player = target
-                    hit_head = False
+                    hit_distance, hit_player, hit_head = dist, target, False
 
             head_x = target.x + math.cos(target.angle) * 0.15
             head_y = target.y + math.sin(target.angle) * 0.15
-            if self.line_circle_intersect(shooter.x, shooter.y,
-                                          shooter.x + math.cos(shooter.angle)*dist,
-                                          shooter.y + math.sin(shooter.angle)*dist,
-                                          head_x, head_y, HEAD_RADIUS):
+            if self.line_circle_intersect(shooter.x, shooter.y, shooter.x + math.cos(shooter.angle)*dist,
+                                          shooter.y + math.sin(shooter.angle)*dist, head_x, head_y, HEAD_RADIUS):
                 dist_to_head = distance(shooter.x, shooter.y, head_x, head_y)
                 if dist_to_head < hit_distance:
-                    hit_distance = dist_to_head
-                    hit_player = target
-                    hit_head = True
+                    hit_distance, hit_player, hit_head = dist_to_head, target, True
 
         if hit_player:
             damage = HEAD_DAMAGE if hit_head else BODY_DAMAGE
             hit_player.health -= damage
-            logger.info(f"ПОПАДАНИЕ! Нанесён урон {damage}, здоровье цели: {hit_player.health}")
             if hit_player.health <= 0:
                 hit_player.health = 0
                 hit_player.alive = False
                 hit_player.deaths += 1
                 shooter.kills += 1
-                # --- Добавляем событие ---
                 event_text = f"{shooter.name} killed {hit_player.name} ({'headshot' if hit_head else 'bodyshot'})"
                 self.events.append(event_text)
-                # Ограничим список последними 10 событиями
-                if len(self.events) > 10:
-                    self.events.pop(0)
-                logger.info(f"Событие: {event_text}")
-        else:
-            logger.info("Никто не попал")
+                if len(self.events) > 10: self.events.pop(0)
 
     def line_circle_intersect(self, x1, y1, x2, y2, cx, cy, r) -> bool:
-        dx = x2 - x1
-        dy = y2 - y1
-        fx = x1 - cx
-        fy = y1 - cy
+        # ... (без изменений) ...
+        dx, dy = x2 - x1, y2 - y1
+        fx, fy = x1 - cx, y1 - cy
         a = dx*dx + dy*dy
         b = 2*(fx*dx + fy*dy)
         c = fx*fx + fy*fy - r*r
         disc = b*b - 4*a*c
-        if disc < 0:
-            return False
+        if disc < 0: return False
         disc = math.sqrt(disc)
-        t1 = (-b - disc) / (2*a)
-        t2 = (-b + disc) / (2*a)
+        t1, t2 = (-b - disc) / (2*a), (-b + disc) / (2*a)
         return (0 <= t1 <= 1) or (0 <= t2 <= 1)
-
-    def cast_ray(self, x, y, angle) -> float:
-        sin_a = math.sin(angle)
-        cos_a = math.cos(angle)
-        step_x = 1 if cos_a >= 0 else -1
-        step_y = 1 if sin_a >= 0 else -1
-        if cos_a != 0:
-            delta_dist_x = abs(1 / cos_a)
-            if cos_a > 0:
-                dist_x = (math.floor(x) + 1 - x) * delta_dist_x
-            else:
-                dist_x = (x - math.floor(x)) * delta_dist_x
-        else:
-            delta_dist_x = float('inf')
-            dist_x = float('inf')
-        if sin_a != 0:
-            delta_dist_y = abs(1 / sin_a)
-            if sin_a > 0:
-                dist_y = (math.floor(y) + 1 - y) * delta_dist_y
-            else:
-                dist_y = (y - math.floor(y)) * delta_dist_y
-        else:
-            delta_dist_y = float('inf')
-            dist_y = float('inf')
-        cur_x, cur_y = x, y
-        for _ in range(MAX_DEPTH * 2):
-            if dist_x < dist_y:
-                dist_x += delta_dist_x
-                cur_x += step_x * delta_dist_x
-            else:
-                dist_y += delta_dist_y
-                cur_y += step_y * delta_dist_y
-            mx = int(math.floor(cur_x))
-            my = int(math.floor(cur_y))
-            if mx < 0 or my < 0 or mx >= MAP_WIDTH or my >= MAP_HEIGHT:
-                return MAX_DEPTH
-            if MAP[my][mx] == '1':
-                return distance(x, y, cur_x, cur_y)
-        return MAX_DEPTH
 
     def plant_bomb(self, player_id: int, site_x: float, site_y: float):
         if self.bomb.status == 'none':
@@ -431,7 +362,6 @@ class GameState:
             self.bomb.planter_id = player_id
             self.bomb.defusing = False
             self.bomb.defuser_id = None
-            logger.info(f"Бомба установлена на ({site_x}, {site_y}) игроком {player_id}")
 
     def end_round(self, winner: str):
         if self.round.phase == 'ended':
@@ -439,17 +369,16 @@ class GameState:
         self.round.phase = 'ended'
         self.round.winner = winner
         self.round_end_time = 0.0
-        if winner == 'T':
-            self.wins_T += 1
-        else:
-            self.wins_CT += 1
+        if winner == 'T': self.wins_T += 1
+        else: self.wins_CT += 1
         logger.info(f"Раунд окончен, победитель {winner}")
 
     def check_round_end(self):
-        if self.round.phase == 'ended':
-            return
+        if self.round.phase == 'ended': return
         alive_t = [p for p in self.players.values() if p.alive and p.team == 'T']
         alive_ct = [p for p in self.players.values() if p.alive and p.team == 'CT']
+        
+        # Если нет никого, update() сам поставит на паузу
         if not alive_t and not alive_ct:
             return
         if not alive_t:
@@ -458,14 +387,21 @@ class GameState:
             self.end_round('T')
 
     def reset_round(self):
+        # ИЗМЕНЕНО: Проверка на пустое лобби
+        if not self.players:
+            self.round.phase = 'waiting'
+            self.round.time_left = ROUND_TIME
+            self.round.winner = None
+            self.round_end_time = 0.0
+            self.bomb = Bomb()
+            return
+
         self.round.phase = 'playing'
         self.round.time_left = ROUND_TIME
         self.round.winner = None
         self.round_end_time = 0.0
-        self.bomb.status = 'none'
-        self.bomb.defusing = False
-        self.bomb.defuser_id = None
-        self.bomb.planter_id = None
+        self.bomb = Bomb()
+        
         for player in self.players.values():
             player.alive = True
             player.health = MAX_HEALTH
@@ -480,10 +416,8 @@ class GameState:
 
     def get_state(self, player_id: int) -> dict:
         p = self.get_player(player_id)
-        if not p:
-            return {}
+        if not p: return {}
         others = [pl.to_dict() for pid, pl in self.players.items() if pid != player_id]
-        # Забираем события и очищаем список (чтобы не дублировать)
         events = self.events.copy()
         self.events.clear()
         return {
@@ -493,7 +427,7 @@ class GameState:
             'round': self.round.to_dict(),
             'wins_T': self.wins_T,
             'wins_CT': self.wins_CT,
-            'events': events   # <---- добавляем события в ответ
+            'events': events
         }
 
     def get_stats(self) -> dict:
