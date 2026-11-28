@@ -171,3 +171,9 @@ def tile_at(x, y):
 def is_wall(x, y):
     """Базовая проверка: блокирует ли точка (x,y) движение/луч."""
     return is_wall_char(tile_at(x, y))
+
+
+def distance(x1, y1, x2, y2):
+    """Евклидово расстояние между двумя точками."""
+    import math as _m
+    return _m.hypot(x2 - x1, y2 - y1)
