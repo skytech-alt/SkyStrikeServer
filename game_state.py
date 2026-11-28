@@ -311,15 +311,13 @@ class GameState:
 
             return
 
-        # Если есть только одна команда — ждём вторую.
-        if not self.can_start_round():
+        # Если есть только одна команда — ждём вторую, но игроков всё равно обновляем.
+        waiting_for_teams = not self.can_start_round()
+
+        if waiting_for_teams:
             if self.round.phase != "waiting":
                 self.set_waiting_state()
-
-            return
-
-        # Если раунд ещё не начался, но обе команды есть — начинаем.
-        if self.round.phase == "waiting":
+        elif self.round.phase == "waiting":
             self.start_round()
             return
 
