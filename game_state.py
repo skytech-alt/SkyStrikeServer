@@ -157,6 +157,15 @@ class GameState:
         )
         self.players[self.next_id] = player
         self.next_id += 1
+
+        # ИСПРАВЛЕНИЕ: Если лобби было пустым (игра на паузе), запускаем раунд
+        if self.round.phase == 'waiting':
+            self.round.phase = 'playing'
+            self.round.time_left = ROUND_TIME
+            self.round.winner = None
+            self.bomb = Bomb()
+            self.round_end_time = 0.0
+
         logger.info(f"Добавлен игрок {name} (команда {team}), всего: {len(self.players)}")
         return player
 
@@ -172,13 +181,25 @@ class GameState:
     def update(self, dt: float):
         now = time.time()
 
-        # ----- Таймаут: помечаем мёртвым -----
+        # ----- ИСПРАВЛЕНИЕ: Таймаут - удаляем отключившихся -----
         for pid, p in list(self.players.items()):
             if p.paused:
                 continue
             if now - p.last_action_time > 5.0:
-                logger.info(f"Игрок {p.name} (ID {pid}) отключён по таймауту, помечаем мёртвым")
-                p.alive = False
+                logger.info(f"Игрок {p.name} (ID {pid}) отключён по таймауту, УДАЛЕН")
+                del self.players[pid]
+
+        # ----- ИСПРАВЛЕНИЕ: Если лобби пустое, ставим игру на паузу и обнуляем счет -----
+        if not self.players:
+            if self.round.phase != 'waiting':
+                self.round.phase = 'waiting'
+                self.round.time_left = ROUND_TIME
+                self.round.winner = None
+                self.bomb = Bomb()
+                self.round_end_time = 0.0
+                self.wins_T = 0
+                self.wins_CT = 0
+            return  # Выходим из update, чтобы таймеры не тикали
 
         # ----- Обновление раунда -----
         if self.round.phase == 'playing':
@@ -458,6 +479,10 @@ class GameState:
             self.end_round('T')
 
     def reset_round(self):
+        # Дополнительная защита: если игроков нет, не начинаем раунд
+        if not self.players:
+            return
+
         self.round.phase = 'playing'
         self.round.time_left = ROUND_TIME
         self.round.winner = None
