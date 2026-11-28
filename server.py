@@ -98,6 +98,7 @@ async def action(req: ActionReq):
         "paused": bool(req.inputs.get("paused", False)),
         "weapon": str(req.inputs.get("weapon", player.weapon)),
         "angle": req.inputs.get("angle"),
+        "pitch": float(req.inputs.get("pitch", 0.0)),
         "x": req.inputs.get("x"),
         "y": req.inputs.get("y"),
     }
