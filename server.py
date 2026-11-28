@@ -92,6 +92,8 @@ async def action(req: ActionReq):
         "left": bool(req.inputs.get("left", False)),
         "right": bool(req.inputs.get("right", False)),
         "mouse_dx": prev_dx + float(req.inputs.get("mouse_dx", 0.0)),
+        "angle": req.inputs.get("angle"),
+        "angle": req.inputs.get("angle"),
         "mouse_dy": float(req.inputs.get("mouse_dy", 0.0)),
         "shoot": prev_shoot or bool(req.inputs.get("shoot", False)),
         "bomb": bool(req.inputs.get("bomb", False)),
