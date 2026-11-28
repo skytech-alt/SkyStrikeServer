@@ -99,6 +99,7 @@ async def action(req: ActionReq):
         "weapon": str(req.inputs.get("weapon", player.weapon)),
         "angle": req.inputs.get("angle"),
         "pitch": float(req.inputs.get("pitch", 0.0)),
+        "throw_nade": str(req.inputs.get("throw_nade", "")),
         "x": req.inputs.get("x"),
         "y": req.inputs.get("y"),
     }
