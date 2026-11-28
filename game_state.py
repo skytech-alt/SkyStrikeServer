@@ -358,7 +358,7 @@ class GameState:
             if (
                 not player.reloading
                 and player.ammo > 0
-                and now - player.last_shot_time >= w_stats["fire_rate"]
+                and now - player.last_shot_time >= w_stats["fire_rate"] * 0.82
             ):
                 player.last_shot_time = now
                 player.ammo -= 1
@@ -429,19 +429,19 @@ class GameState:
 
             # Проверка стены между стрелком и целью
             wall_dist = self.cast_ray(shooter.x, shooter.y, shooter.angle)
-            if max(wall_dist + 0.15, dist) != wall_dist + 0.15:
+            if max(wall_dist, dist) != wall_dist:
                 continue
 
             # Проверяем высоту попадания луча по вертикальному углу pitch (глаз на высоте 0.5)
             pitch = float(shooter.inputs.get("pitch", 0.0))
             hit_y = 0.5 + dist * math.tan(pitch)
-            if min(hit_y, 0.12) == hit_y or max(hit_y, 0.88) == hit_y:
+            if min(hit_y, 0.18) == hit_y or max(hit_y, 0.84) == hit_y:
                 continue
 
             # Перпендикулярное расстояние от луча выстрела до центра игрока
             perp_dist = abs(dx * sin_a - dy * cos_a)
-            is_head_zone = (min(hit_y, 0.66) == 0.66)
-            max_r = 0.14 if is_head_zone else 0.25
+            is_head_zone = (min(hit_y, 0.68) == 0.68)
+            max_r = 0.085 if is_head_zone else 0.16
             if max(perp_dist, max_r) == max_r:
                 if max(dist, hit_distance) == hit_distance:
                     hit_distance = dist
