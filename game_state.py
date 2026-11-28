@@ -17,6 +17,7 @@ from shared import (
     WALL_TILES, LOW_TILES,
     is_wall, is_wall_char, is_low_wall_char, tile_at,
     MAX_AMMO, MAX_HEALTH, PLAYER_SPEED, SHOT_COOLDOWN, RELOAD_TIME,
+    WEAPON_DATA, DEFAULT_WEAPON,
     BOMB_EXPLODE_TIME, BOMB_DEFUSE_TIME, ROUND_TIME, MAX_DEPTH,
     PLAYER_RADIUS, HEAD_RADIUS, HEAD_DAMAGE, BODY_DAMAGE,
     distance,
@@ -40,6 +41,7 @@ class Player:
     y: float
     angle: float
     health: int = MAX_HEALTH
+    weapon: str = DEFAULT_WEAPON
     ammo: int = MAX_AMMO
     max_ammo: int = MAX_AMMO
     reloading: bool = False
@@ -76,6 +78,7 @@ class Player:
             "y": self.y,
             "angle": self.angle,
             "health": self.health,
+            "weapon": self.weapon,
             "ammo": self.ammo,
             "max_ammo": self.max_ammo,
             "reloading": self.reloading,
@@ -247,16 +250,12 @@ class GameState:
             if self.round.phase != "waiting":
                 self.set_waiting_state()
             return
-        # Если есть только одна команда — ждём вторую, но игроков всё равно обновляем.
-        waiting_for_teams = not self.can_start_round()
-        if waiting_for_teams:
+        # Если нет второй команды — остаёмся в waiting, но НЕ прерываем update_player!
+        if not self.can_start_round():
             if self.round.phase != "waiting":
                 self.set_waiting_state()
-            elif self.round.phase == "waiting":
-                self.start_round()
-            return
-        # Обновление раунда.
-        if self.round.phase == "playing":
+        # Обновление раунда (таймер идёт только когда есть обе команды).
+        if self.round.phase == "playing" and self.can_start_round():
             self.round.time_left -= dt
             if self.round.time_left <= 0:
                 self.round.time_left = 0
@@ -297,6 +296,15 @@ class GameState:
 
     def update_player(self, player: Player, dt: float, now: float):
         inputs = player.inputs
+        # Смена оружия из магазина
+        req_weapon = inputs.get("weapon")
+        if req_weapon in WEAPON_DATA and req_weapon != player.weapon:
+            player.weapon = req_weapon
+            player.max_ammo = WEAPON_DATA[req_weapon]["ammo"]
+            player.ammo = player.max_ammo
+            player.reloading = False
+            player.reload_timer = 0.0
+        w_stats = WEAPON_DATA.get(player.weapon, WEAPON_DATA[DEFAULT_WEAPON])
         # Перезарядка.
         if player.reloading:
             player.reload_timer -= dt
@@ -337,16 +345,17 @@ class GameState:
                 player.x, new_y, player.id
             ):
                 player.y = new_y
-        # Стрельба.
-        if (
-            inputs.get("shoot")
-            and not player.reloading
-            and player.ammo > 0
-            and now - player.last_shot_time >= SHOT_COOLDOWN
-        ):
-            player.last_shot_time = now
-            player.ammo -= 1
-            self.process_shot(player)
+        # Стрельба (сбрасываем флаг только после обработки тиком).
+        if inputs.get("shoot"):
+            inputs["shoot"] = False
+            if (
+                not player.reloading
+                and player.ammo > 0
+                and now - player.last_shot_time >= w_stats["fire_rate"]
+            ):
+                player.last_shot_time = now
+                player.ammo -= 1
+                self.process_shot(player)
         # Установка бомбы.
         if (
             inputs.get("bomb")
@@ -371,13 +380,11 @@ class GameState:
                     self.bomb.defuser_id = player.id
                     self.bomb.defuse_timer = BOMB_DEFUSE_TIME
         # Перезарядка.
-        if (
-            inputs.get("reload")
-            and not player.reloading
-            and player.ammo < player.max_ammo
-        ):
-            player.reloading = True
-            player.reload_timer = RELOAD_TIME
+        if inputs.get("reload"):
+            inputs["reload"] = False
+            if not player.reloading and player.ammo < player.max_ammo:
+                player.reloading = True
+                player.reload_timer = w_stats["reload_time"]
 
     # ----------------------------- Бой -----------------------------
     def collides_with_players(self, x: float, y: float, exclude_id: int) -> bool:
@@ -408,10 +415,9 @@ class GameState:
             diff = (diff + math.pi) % (2 * math.pi) - math.pi
             if abs(diff) > half_fov:
                 continue
-            # Проверка стены пока отключена, как в предыдущей версии.
-            # wall_dist = self.cast_ray(shooter.x, shooter.y, shooter.angle)
-            # if wall_dist < dist:
-            #     continue
+            wall_dist = self.cast_ray(shooter.x, shooter.y, shooter.angle)
+            if wall_dist < dist:
+                continue
             if self.line_circle_intersect(
                 shooter.x,
                 shooter.y,
@@ -442,7 +448,9 @@ class GameState:
                     hit_player = target
                     hit_head = True
         if hit_player:
-            damage = HEAD_DAMAGE if hit_head else BODY_DAMAGE
+            w_stats = WEAPON_DATA.get(shooter.weapon, WEAPON_DATA[DEFAULT_WEAPON])
+            base_dmg = w_stats["damage"]
+            damage = int(base_dmg * 2.5) if hit_head else base_dmg
             hit_player.health -= damage
             logger.info(
                 f"ПОПАДАНИЕ: {shooter.name} -> {hit_player.name}, "
@@ -613,11 +621,3 @@ class GameState:
         return {
             "total_players": len(self.players),
             "alive_players": sum(
-                1 for player in self.players.values() if player.alive
-            ),
-            "round_phase": self.round.phase,
-            "round_time_left": self.round.time_left,
-            "bomb_status": self.bomb.status,
-            "wins_T": self.wins_T,
-            "wins_CT": self.wins_CT
-        }
