@@ -74,26 +74,32 @@ async def action(req: ActionReq):
     if not player:
         raise HTTPException(status_code=404, detail="Player not found")
 
-    # Клиент активен: обновляем время последнего действия.
-    # Это защищает от ложного AFK-кика.
     player.last_action_time = time.time()
 
-    # Не даём клиенту подменить служебные поля.
-    safe_inputs = {
+    # Сохраняем реальный пинг, замеренный клиентом
+    client_ping = float(req.inputs.get("ping_ms", 0.0))
+    if client_ping > 0:
+        player.ping_ms = client_ping if player.ping_ms == 0 else (player.ping_ms * 0.7 + client_ping * 0.3)
+
+    # Накапливаем mouse_dx и одноразовые кнопки, чтобы фоновый game_loop их не потерял
+    prev_dx = player.inputs.get("mouse_dx", 0.0)
+    prev_shoot = player.inputs.get("shoot", False)
+    prev_reload = player.inputs.get("reload", False)
+
+    player.inputs = {
         "forward": bool(req.inputs.get("forward", False)),
         "backward": bool(req.inputs.get("backward", False)),
         "left": bool(req.inputs.get("left", False)),
         "right": bool(req.inputs.get("right", False)),
-        "mouse_dx": float(req.inputs.get("mouse_dx", 0.0)),
+        "mouse_dx": prev_dx + float(req.inputs.get("mouse_dx", 0.0)),
         "mouse_dy": float(req.inputs.get("mouse_dy", 0.0)),
-        "shoot": bool(req.inputs.get("shoot", False)),
+        "shoot": prev_shoot or bool(req.inputs.get("shoot", False)),
         "bomb": bool(req.inputs.get("bomb", False)),
         "defuse": bool(req.inputs.get("defuse", False)),
-        "reload": bool(req.inputs.get("reload", False)),
+        "reload": prev_reload or bool(req.inputs.get("reload", False)),
         "paused": bool(req.inputs.get("paused", False)),
+        "weapon": str(req.inputs.get("weapon", player.weapon)),
     }
-
-    player.inputs = safe_inputs
 
     return game.get_state(req.player_id)
 
