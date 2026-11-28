@@ -16,6 +16,7 @@ UPDATE_INTERVAL = 0.05
 
 app = FastAPI()
 
+# Модели запросов
 class ConnectReq(BaseModel):
     name: str
     team: Optional[str] = None
@@ -24,6 +25,7 @@ class ActionReq(BaseModel):
     player_id: int
     inputs: Dict[str, Any]
 
+# Эндпоинты
 @app.post("/connect")
 async def connect(req: ConnectReq):
     name = req.name.strip()
@@ -41,7 +43,6 @@ async def connect(req: ConnectReq):
 async def action(req: ActionReq):
     p = game.get_player(req.player_id)
     if not p:
-        # Если клиента нет, возвращаем 404, клиент должен это обработать
         raise HTTPException(404, "Player not found")
     p.inputs = req.inputs
     p.last_action_time = time.time()
@@ -68,6 +69,7 @@ async def reset():
     game.reset_round()
     return {"ok": True}
 
+# Фоновый цикл (запускается при старте)
 async def game_loop():
     while True:
         try:
