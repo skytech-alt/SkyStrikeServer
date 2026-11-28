@@ -21,51 +21,6 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-# ----------------------------- Карта и константы -----------------------------
-
-MAP = [
-    "1111111111111111",
-    "1000000000000001",
-    "1011110011110101",
-    "1010010010010101",
-    "1010010010010101",
-    "1011110011110101",
-    "1000000000000001",
-    "1011111111110101",
-    "1010000000000101",
-    "1010111111100101",
-    "1010100000100101",
-    "1010101110100101",
-    "1010100010100101",
-    "1010111111100101",
-    "1000000000000001",
-    "1111111111111111"
-]
-
-MAP_WIDTH, MAP_HEIGHT = len(MAP[0]), len(MAP)
-BOMB_SITES = [(2.5, 7.5), (13.5, 7.5)]
-
-SPAWNS = {
-    "T": [(1.5, 1.5)],
-    "CT": [(8.5, 8.5)]
-}
-
-# Сколько секунд игрок может не отправлять /action до удаления.
-AFK_DISCONNECT_TIMEOUT = 30.0
-
-# Сколько секунд показывается результат раунда.
-ROUND_END_DELAY = 5.0
-
-
-def is_wall(x: float, y: float) -> bool:
-    mx, my = int(math.floor(x)), int(math.floor(y))
-
-    if mx < 0 or my < 0 or mx >= MAP_WIDTH or my >= MAP_HEIGHT:
-        return True
-
-    return MAP[my][mx] == "1"
-
-
 def distance(x1: float, y1: float, x2: float, y2: float) -> float:
     return math.hypot(x2 - x1, y2 - y1)
 
@@ -98,6 +53,7 @@ class Player:
         "left": False,
         "right": False,
         "mouse_dx": 0.0,
+        "ping_ms": getattr(self, 'ping_ms', 0.0),
         "mouse_dy": 0.0,
         "shoot": False,
         "bomb": False,
@@ -386,10 +342,10 @@ class GameState:
 
         # Поворот.
         mouse_dx = inputs.get("mouse_dx", 0.0)
-
+        
         if mouse_dx != 0:
-            player.angle += mouse_dx * 2.0 * dt * 10
-            player.angle %= 2 * math.pi
+            player.angle = (player.angle + mouse_dx) % (2 * math.pi)
+            inputs["mouse_dx"] = 0.0  # сбросить — клиент пришлёт новую дельту
 
         # Движение.
         dx, dy = 0.0, 0.0
@@ -473,6 +429,18 @@ class GameState:
         ):
             player.reloading = True
             player.reload_timer = RELOAD_TIME
+
+        # в начало update_player():
+        now = time.time()
+
+        if hasattr(player, 'last_action_time') and player.last_action_time > 0:
+            delta = now - player.last_action_time
+            if 0.01 < delta < 5.0:
+                # скользящее среднее
+                if not hasattr(player, 'ping_ms'):
+                    player.ping_ms = delta * 1000.0
+                else:
+                    player.ping_ms = player.ping_ms * 0.8 + delta * 1000.0 * 0.2
 
     # ----------------------------- Бой -----------------------------
 
