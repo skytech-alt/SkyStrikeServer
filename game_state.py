@@ -621,3 +621,11 @@ class GameState:
         return {
             "total_players": len(self.players),
             "alive_players": sum(
+                1 for player in self.players.values() if player.alive
+            ),
+            "round_phase": self.round.phase,
+            "round_time_left": self.round.time_left,
+            "bomb_status": self.bomb.status,
+            "wins_T": self.wins_T,
+            "wins_CT": self.wins_CT
+        }
