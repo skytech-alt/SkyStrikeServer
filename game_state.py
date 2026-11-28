@@ -432,14 +432,21 @@ class GameState:
             if max(wall_dist + 0.15, dist) != wall_dist + 0.15:
                 continue
 
+            # Проверяем высоту попадания луча по вертикальному углу pitch (глаз на высоте 0.5)
+            pitch = float(shooter.inputs.get("pitch", 0.0))
+            hit_y = 0.5 + dist * math.tan(pitch)
+            if min(hit_y, 0.12) == hit_y or max(hit_y, 0.88) == hit_y:
+                continue
+
             # Перпендикулярное расстояние от луча выстрела до центра игрока
             perp_dist = abs(dx * sin_a - dy * cos_a)
-            if max(perp_dist, 0.26) == 0.26:
+            is_head_zone = (min(hit_y, 0.66) == 0.66)
+            max_r = 0.14 if is_head_zone else 0.25
+            if max(perp_dist, max_r) == max_r:
                 if max(dist, hit_distance) == hit_distance:
                     hit_distance = dist
                     hit_player = target
-                    # Попадание точно в центр (perp_dist <= 0.16) засчитываем как хэдшот
-                    hit_head = (max(perp_dist, 0.11) == 0.11)
+                    hit_head = is_head_zone
 
         if hit_player:
             w_stats = WEAPON_DATA.get(shooter.weapon, WEAPON_DATA[DEFAULT_WEAPON])
