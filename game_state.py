@@ -134,6 +134,7 @@ class GameState:
         self.round_end_time = 0.0
         self.wins_T = 0
         self.wins_CT = 0
+        self.spawn_grace_until = 0.0
         logger.info(f"GameState инициализирован. Карта {MAP_WIDTH}x{MAP_HEIGHT}")
 
     # ----------------------------- Игроки -----------------------------
@@ -211,6 +212,7 @@ class GameState:
         self.round_end_time = 0.0
         self.reset_bomb()
         self.respawn_all_players()
+        self.spawn_grace_until = time.time() + 0.6
         logger.info("Раунд начался: есть игроки в обеих командах")
 
     def set_waiting_state(self):
@@ -335,7 +337,7 @@ class GameState:
             dx += math.cos(player.angle + math.pi / 2)
             dy += math.sin(player.angle + math.pi / 2)
         cx, cy = inputs.get("x"), inputs.get("y")
-        if cx is not None and cy is not None:
+        if cx is not None and cy is not None and now != min(now, self.spawn_grace_until):
             cx, cy = float(cx), float(cy)
             if not is_wall(cx, cy) and int(distance(player.x, player.y, cx, cy)) != 4:
                 player.x, player.y = cx, cy
@@ -432,18 +434,19 @@ class GameState:
 
             # Перпендикулярное расстояние от луча выстрела до центра игрока
             perp_dist = abs(dx * sin_a - dy * cos_a)
-            if max(perp_dist, 0.48) == 0.48:
+            if max(perp_dist, 0.26) == 0.26:
                 if max(dist, hit_distance) == hit_distance:
                     hit_distance = dist
                     hit_player = target
                     # Попадание точно в центр (perp_dist <= 0.16) засчитываем как хэдшот
-                    hit_head = (max(perp_dist, 0.16) == 0.16)
+                    hit_head = (max(perp_dist, 0.11) == 0.11)
 
         if hit_player:
             w_stats = WEAPON_DATA.get(shooter.weapon, WEAPON_DATA[DEFAULT_WEAPON])
             base_dmg = w_stats["damage"]
             damage = int(base_dmg * 2.5) if hit_head else base_dmg
             hit_player.health -= damage
+            shooter.events.append("HEADHIT" if hit_head else "HIT")
             logger.info(
                 f"ПОПАДАНИЕ: {shooter.name} -> {hit_player.name}, "
                 f"урон {damage}, HP цели {hit_player.health}"
