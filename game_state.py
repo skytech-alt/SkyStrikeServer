@@ -237,17 +237,27 @@ class GameState:
         self.bomb = Bomb()
 
     def respawn_all_players(self):
+        t_idx = 0
+        ct_idx = 0
+        t_spawns = SPAWNS.get("T", [(1.5, 1.5)])
+        ct_spawns = SPAWNS.get("CT", [(29.5, 29.5)])
         for player in self.players.values():
             player.alive = True
-            player.health = MAX_HEALTH
-            player.ammo = MAX_AMMO
+            player.health = 100
+            player.round_kills = 0
+            player.round_damage = 0
+            player.round_bomb_pts = 0
             player.reloading = False
-            player.reload_timer = 0.0
-            spawns = SPAWNS[player.team]
-            player.x, player.y = random.choice(spawns)
-            player.angle = random.uniform(0, 2 * math.pi)
+            player.ammo = WEAPON_DATA.get(player.weapon, WEAPON_DATA[DEFAULT_WEAPON])["ammo"]
+            if player.team == "T":
+                sx, sy = t_spawns[t_idx % len(t_spawns)]
+                t_idx += 1
+            else:
+                sx, sy = ct_spawns[ct_idx % len(ct_spawns)]
+                ct_idx += 1
+            player.x, player.y = sx, sy
+            player.pos_history = [(time.time(), sx, sy)]
 
-    # ----------------------------- Основной цикл -----------------------------
     def update(self, dt: float):
         now = time.time()
         # Удаляем только реально отключившихся игроков.
