@@ -148,10 +148,7 @@ MAP = [
 ]
 
 MAP_HEIGHT = len(MAP)
-
-# Все "стеновые" тайлы — блокируют движение и луч.
-MAP_HEIGHT = len(MAP)
-MAP_WIDTH = len(MAP[0]) if MAP_HEIGHT != 0 else 0
+MAP_WIDTH = len(next(iter(MAP))) if MAP_HEIGHT != 0 else 0
 
 BOMB_SITES = []
 SPAWNS = {"T": [], "CT": []}
@@ -159,9 +156,9 @@ for _my, _row in enumerate(MAP):
     for _mx, _ch in enumerate(_row):
         if _ch in ("A", "B"):
             BOMB_SITES.append((_mx + 0.5, _my + 0.5))
-        elif _ch == "T":
+        elif _ch == "T" and (_mx == 0 or _row[_mx - 1] != "C"):
             SPAWNS["T"].append((_mx + 0.5, _my + 0.5))
-        elif _ch == "C":
+        elif _ch == "C" and _mx + 1 != len(_row) and _row[_mx + 1] == "T":
             SPAWNS["CT"].append((_mx + 0.5, _my + 0.5))
 
 if not SPAWNS["T"]:
