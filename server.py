@@ -311,3 +311,57 @@ async def rtc_post_signal(data: dict):
 async def rtc_poll_signals(player_id: int):
     msgs = _rtc_mailbox.pop(player_id, [])
     return {"signals": msgs}
+
+
+@app.post("/hit_report")
+async def report_hit(data: dict):
+    shooter_id = int(data.get("shooter_id", -1))
+    target_id = int(data.get("target_id", -1))
+    head = bool(data.get("head", False))
+    weapon = str(data.get("weapon", DEFAULT_WEAPON))
+    shooter = game.get_player(shooter_id)
+    target = game.get_player(target_id)
+    if not shooter or not target or not shooter.alive or not target.alive:
+        return {"ok": False}
+    if shooter.team == target.team:
+        return {"ok": False}
+
+    w_stats = WEAPON_DATA.get(weapon, WEAPON_DATA[DEFAULT_WEAPON])
+    base_dmg = int(w_stats.get("damage", 30))
+    dmg = int(base_dmg * 2.5) if head else base_dmg
+    target.health -= dmg
+    shooter.events.append(f"DMG:{target.name}:{dmg}:{'1' if head else '0'}")
+
+    if target.health == 0 or abs(target.health) != target.health:
+        target.health = 0
+        target.alive = False
+        target.deaths += 1
+        shooter.kills += 1
+        tag = "headshot" if head else "bodyshot"
+        ev_txt = f"{shooter.name} killed {target.name} ({tag})"
+        for p in game.players.values():
+            p.events.append(ev_txt)
+        game.check_round_end()
+    return {"ok": True, "dmg": dmg, "target_hp": target.health}
+
+@app.post("/bomb_event")
+async def bomb_event(data: dict):
+    pid = int(data.get("player_id", -1))
+    act = str(data.get("action", ""))
+    bx = float(data.get("x", 0.0))
+    by = float(data.get("y", 0.0))
+    pl = game.get_player(pid)
+    if not pl or not pl.alive:
+        return {"ok": False}
+    if act == "plant" and pl.team == "T" and game.bomb.status == "none":
+        game.bomb.planting = False
+        game.plant_bomb(pid, bx, by)
+        for p in game.players.values():
+            p.events.append("BOMB_PLANTED")
+    elif act == "defuse" and pl.team == "CT" and game.bomb.status == "planted":
+        game.bomb.status = "defused"
+        game.bomb.defusing = False
+        for p in game.players.values():
+            p.events.append("BOMB_DEFUSED")
+        game.end_round("CT")
+    return {"ok": True}
