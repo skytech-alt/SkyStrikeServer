@@ -199,7 +199,7 @@ if __name__ == "__main__":
     )
 
 
-_ws_clients = {}
+_ws_queues = {}
 
 @app.websocket("/ws/{player_id}")
 async def ws_endpoint(websocket: WebSocket, player_id: int):
@@ -208,7 +208,8 @@ async def ws_endpoint(websocket: WebSocket, player_id: int):
     if not player:
         await websocket.close(code=4004)
         return
-    _ws_clients.update({player_id: websocket})
+    out_q = asyncio.Queue()
+    _ws_queues.update({player_id: out_q})
     ctx = {"ts": 0.0}
 
     async def recv_loop():
@@ -216,16 +217,15 @@ async def ws_endpoint(websocket: WebSocket, player_id: int):
             raw = await websocket.receive_text()
             data = json.loads(raw)
 
-            # Пересылка WebRTC сигналинга (offer / answer / ice) напрямую целевому игроку
             if data.get("type") == "rtc_signal":
                 target_id = int(data.get("to", -1))
-                target_ws = _ws_clients.get(target_id)
-                if target_ws is not None:
+                tq = _ws_queues.get(target_id)
+                if tq is not None:
                     data.update({"from": player_id})
-                    try:
-                        await target_ws.send_text(json.dumps(data))
-                    except Exception:
-                        pass
+                    await tq.put(json.dumps(data))
+                    logger.info(f"[RTC-SIG] Переслано {data.get('sdp_type')} от {player_id} -> {target_id}")
+                else:
+                    logger.warning(f"[RTC-SIG] Целевой игрок {target_id} не в _ws_queues: {list(_ws_queues.keys())}")
                 continue
 
             ctx.update({"ts": float(data.get("ts", 0.0))})
@@ -272,19 +272,24 @@ async def ws_endpoint(websocket: WebSocket, player_id: int):
                 game._last_upd = now
                 game.update(min(0.2, dt))
 
-    async def send_loop():
+    async def state_ticker():
         while True:
             state = game.get_state(player_id)
             state.update({"ts": ctx.get("ts", 0.0)})
-            await websocket.send_text(json.dumps(state, default=str))
+            await out_q.put(json.dumps(state, default=str))
             await asyncio.sleep(0.10)
 
+    async def send_loop():
+        while True:
+            msg_str = await out_q.get()
+            await websocket.send_text(msg_str)
+
     try:
-        await asyncio.gather(recv_loop(), send_loop())
+        await asyncio.gather(recv_loop(), state_ticker(), send_loop())
     except WebSocketDisconnect:
         pass
     except Exception:
         logger.error(f"WS traceback for player {player_id}:\n{traceback.format_exc()}")
     finally:
-        if _ws_clients.get(player_id) is websocket:
-            del _ws_clients[player_id]
+        if _ws_queues.get(player_id) is out_q:
+            del _ws_queues[player_id]
