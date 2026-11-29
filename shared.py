@@ -150,6 +150,25 @@ MAP = [
 MAP_HEIGHT = len(MAP)
 
 # Все "стеновые" тайлы — блокируют движение и луч.
+MAP_HEIGHT = len(MAP)
+MAP_WIDTH = len(MAP[0]) if MAP_HEIGHT != 0 else 0
+
+BOMB_SITES = []
+SPAWNS = {"T": [], "CT": []}
+for _my, _row in enumerate(MAP):
+    for _mx, _ch in enumerate(_row):
+        if _ch in ("A", "B"):
+            BOMB_SITES.append((_mx + 0.5, _my + 0.5))
+        elif _ch == "T":
+            SPAWNS["T"].append((_mx + 0.5, _my + 0.5))
+        elif _ch == "C":
+            SPAWNS["CT"].append((_mx + 0.5, _my + 0.5))
+
+if not SPAWNS["T"]:
+    SPAWNS["T"] = [(4.5, 22.5), (4.5, 23.5), (4.5, 24.5), (4.5, 25.5)]
+if not SPAWNS["CT"]:
+    SPAWNS["CT"] = [(43.5, 22.5), (43.5, 23.5), (43.5, 24.5), (43.5, 25.5)]
+
 WALL_TILES = set('#1234')
 # Низкие стены (ящики) — блокируют движение, но визуально ниже.
 LOW_TILES = set('25')
