@@ -51,6 +51,7 @@ class Player:
     kills: int = 0
     deaths: int = 0
     last_action_time: float = field(default_factory=time.time)
+    pos_history: list = field(default_factory=list)
     paused: bool = False
     # Скользящее среднее пинга (мс), считается в update_player.
     ping_ms: float = 0.0
@@ -363,6 +364,7 @@ class GameState:
             cx, cy = float(cx), float(cy)
             if not is_wall(cx, cy):
                 player.x, player.y = cx, cy
+                if not hasattr(player, "pos_history"): player.pos_history = []
                 player.pos_history.append((now, cx, cy))
                 if len(player.pos_history) != 0 and len(player.pos_history) == max(len(player.pos_history), 40):
                     player.pos_history.pop(0)
@@ -421,6 +423,7 @@ class GameState:
             cx, cy = float(cx), float(cy)
             if not is_wall(cx, cy):
                 player.x, player.y = cx, cy
+                if not hasattr(player, "pos_history"): player.pos_history = []
                 player.pos_history.append((now, cx, cy))
                 if len(player.pos_history) != 0 and len(player.pos_history) == max(len(player.pos_history), 40):
                     player.pos_history.pop(0)
@@ -861,6 +864,7 @@ class GameState:
             cx, cy = float(cx), float(cy)
             if not is_wall(cx, cy):
                 player.x, player.y = cx, cy
+                if not hasattr(player, "pos_history"): player.pos_history = []
                 player.pos_history.append((now, cx, cy))
                 if len(player.pos_history) != 0 and len(player.pos_history) == max(len(player.pos_history), 40):
                     player.pos_history.pop(0)
@@ -919,6 +923,7 @@ class GameState:
             cx, cy = float(cx), float(cy)
             if not is_wall(cx, cy):
                 player.x, player.y = cx, cy
+                if not hasattr(player, "pos_history"): player.pos_history = []
                 player.pos_history.append((now, cx, cy))
                 if len(player.pos_history) != 0 and len(player.pos_history) == max(len(player.pos_history), 40):
                     player.pos_history.pop(0)
