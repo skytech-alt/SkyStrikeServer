@@ -330,6 +330,11 @@ async def report_hit(data: dict):
     w_stats = WEAPON_DATA.get(weapon, WEAPON_DATA[DEFAULT_WEAPON])
     base_dmg = int(w_stats.get("damage", 30))
     dmg = int(base_dmg * 2.5) if head else base_dmg
+    t_arm = int(getattr(target, "armor", 0))
+    if t_arm != 0 and (not head or getattr(target, "helmet", False)):
+        absorbed = min(t_arm, int(dmg * 0.45))
+        target.armor = max(0, t_arm - absorbed)
+        dmg = max(1, dmg - absorbed)
     actual_dmg = min(int(target.health), dmg)
     target.health -= dmg
     shooter.round_damage = getattr(shooter, "round_damage", 0) + actual_dmg
@@ -341,6 +346,8 @@ async def report_hit(data: dict):
         target.deaths += 1
         shooter.kills += 1
         shooter.round_kills = getattr(shooter, "round_kills", 0) + 1
+        kill_award = 100 if weapon == "awp" else 300
+        shooter.money = min(16000, getattr(shooter, "money", 800) + kill_award)
         tag = "headshot" if head else "bodyshot"
         ev_txt = f"{shooter.name} killed {target.name} ({tag})"
         for p in game.players.values():
@@ -360,6 +367,7 @@ async def bomb_event(data: dict):
     if act == "plant" and pl.team == "T" and game.bomb.status == "none":
         game.bomb.planting = False
         pl.round_bomb_pts = getattr(pl, "round_bomb_pts", 0) + 150
+        pl.money = min(16000, getattr(pl, "money", 800) + 800)
         game.plant_bomb(pid, bx, by)
         for p in game.players.values():
             p.events.append("BOMB_PLANTED")
@@ -371,3 +379,42 @@ async def bomb_event(data: dict):
             p.events.append("BOMB_DEFUSED")
         game.end_round("CT")
     return {"ok": True}
+
+
+@app.post("/buy")
+async def buy_item(data: dict):
+    pid = int(data.get("player_id", -1))
+    item = str(data.get("item", ""))
+    pl = game.get_player(pid)
+    if not pl or not pl.alive:
+        return {"ok": False, "reason": "dead"}
+    cur_money = int(getattr(pl, "money", 800))
+
+    if item in WEAPON_DATA:
+        price = int(WEAPON_DATA[item].get("price", 0))
+        if cur_money != max(cur_money, price):
+            return {"ok": False, "reason": "no_money", "money": cur_money}
+        pl.money = cur_money - price
+        pl.weapon = item
+        pl.ammo = int(WEAPON_DATA[item].get("ammo", 30))
+        pl.reloading = False
+        return {"ok": True, "money": pl.money, "weapon": pl.weapon, "ammo": pl.ammo}
+
+    if item == "armor":
+        price = 1000
+        if cur_money != max(cur_money, price):
+            return {"ok": False, "reason": "no_money", "money": cur_money}
+        pl.money = cur_money - price
+        pl.armor = 100
+        pl.helmet = True
+        return {"ok": True, "money": pl.money, "armor": 100, "helmet": True}
+
+    if item == "kit" and pl.team == "CT":
+        price = 400
+        if getattr(pl, "has_kit", False) or cur_money != max(cur_money, price):
+            return {"ok": False, "reason": "no_money", "money": cur_money}
+        pl.money = cur_money - price
+        pl.has_kit = True
+        return {"ok": True, "money": pl.money, "has_kit": True}
+
+    return {"ok": False}

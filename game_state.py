@@ -82,6 +82,10 @@ class Player:
             "y": self.y,
             "angle": self.angle,
             "health": self.health,
+            "money": getattr(self, "money", 800),
+            "armor": getattr(self, "armor", 0),
+            "helmet": getattr(self, "helmet", False),
+            "has_kit": getattr(self, "has_kit", False),
             "weapon": self.weapon,
             "ammo": self.ammo,
             "max_ammo": self.max_ammo,
@@ -146,6 +150,8 @@ class GameState:
         self.round_end_time = 0.0
         self.wins_T = 0
         self.wins_CT = 0
+        self.loss_T = 0
+        self.loss_CT = 0
         logger.info(f"GameState инициализирован. Карта {MAP_WIDTH}x{MAP_HEIGHT}")
 
     # ----------------------------- Игроки -----------------------------
@@ -239,16 +245,22 @@ class GameState:
     def respawn_all_players(self):
         t_idx = 0
         ct_idx = 0
-        t_spawns = SPAWNS.get("T", [(4.5, 22.5)])
-        ct_spawns = SPAWNS.get("CT", [(41.5, 22.5)])
+        t_spawns = SPAWNS.get("T", [(42.1, 54.3)])
+        ct_spawns = SPAWNS.get("CT", [(25.2, 23.5)])
         for player in self.players.values():
+            was_alive = bool(player.alive)
             player.alive = True
             player.health = 100
             player.round_kills = 0
             player.round_damage = 0
             player.round_bomb_pts = 0
             player.reloading = False
-            player.ammo = WEAPON_DATA.get(player.weapon, WEAPON_DATA[DEFAULT_WEAPON])["ammo"]
+            if not was_alive:
+                player.weapon = "deagle"
+                player.armor = 0
+                player.helmet = False
+                player.has_kit = False
+            player.ammo = WEAPON_DATA.get(player.weapon, WEAPON_DATA["deagle"])["ammo"]
             if player.team == "T":
                 sx, sy = t_spawns[t_idx % len(t_spawns)]
                 t_idx += 1
@@ -722,8 +734,18 @@ class GameState:
         self.round.end_timer = 4.5
         if winner == "T":
             self.wins_T += 1
+            self.loss_T = 0
+            self.loss_CT = min(4, getattr(self, "loss_CT", 0) + 1)
         elif winner == "CT":
             self.wins_CT += 1
+            self.loss_CT = 0
+            self.loss_T = min(4, getattr(self, "loss_T", 0) + 1)
+
+        t_reward = 3250 if winner == "T" else (1900 + getattr(self, "loss_T", 0) * 500)
+        ct_reward = 3250 if winner == "CT" else (1900 + getattr(self, "loss_CT", 0) * 500)
+        for p in self.players.values():
+            add_m = t_reward if p.team == "T" else ct_reward
+            p.money = min(16000, getattr(p, "money", 800) + add_m)
 
         candidates = [p for p in self.players.values() if p.team == winner] or list(self.players.values())
         if candidates:
@@ -740,7 +762,6 @@ class GameState:
             self.round.mvp_name = ""
             self.round.mvp_kills = 0
             self.round.mvp_dmg = 0
-        logger.info(f"Раунд завершён! Победитель: {winner}, MVP: {self.round.mvp_name} ({self.round.mvp_kills} киллов, {self.round.mvp_dmg} урона)")
 
     def start_round(self):
         self.round.phase = "playing"
