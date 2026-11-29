@@ -199,6 +199,8 @@ if __name__ == "__main__":
     )
 
 
+_ws_clients = {}
+
 @app.websocket("/ws/{player_id}")
 async def ws_endpoint(websocket: WebSocket, player_id: int):
     await websocket.accept()
@@ -206,13 +208,27 @@ async def ws_endpoint(websocket: WebSocket, player_id: int):
     if not player:
         await websocket.close(code=4004)
         return
-    last_ts = [0.0]
+    _ws_clients.update({player_id: websocket})
+    ctx = {"ts": 0.0}
 
     async def recv_loop():
         while True:
             raw = await websocket.receive_text()
             data = json.loads(raw)
-            last_ts[0] = float(data.get("ts", 0.0))
+
+            # Пересылка WebRTC сигналинга (offer / answer / ice) напрямую целевому игроку
+            if data.get("type") == "rtc_signal":
+                target_id = int(data.get("to", -1))
+                target_ws = _ws_clients.get(target_id)
+                if target_ws is not None:
+                    data.update({"from": player_id})
+                    try:
+                        await target_ws.send_text(json.dumps(data))
+                    except Exception:
+                        pass
+                continue
+
+            ctx.update({"ts": float(data.get("ts", 0.0))})
             inputs = data.get("inputs", {})
             now = time.time()
             player.last_action_time = now
@@ -259,13 +275,16 @@ async def ws_endpoint(websocket: WebSocket, player_id: int):
     async def send_loop():
         while True:
             state = game.get_state(player_id)
-            state["ts"] = last_ts[0]
+            state.update({"ts": ctx.get("ts", 0.0)})
             await websocket.send_text(json.dumps(state, default=str))
-            await asyncio.sleep(0.035)
+            await asyncio.sleep(0.10)
 
     try:
         await asyncio.gather(recv_loop(), send_loop())
     except WebSocketDisconnect:
         pass
-    except Exception as e:
-        logger.error(f"WS error for player {player_id}: {e}")
+    except Exception:
+        logger.error(f"WS traceback for player {player_id}:\n{traceback.format_exc()}")
+    finally:
+        if _ws_clients.get(player_id) is websocket:
+            del _ws_clients[player_id]
