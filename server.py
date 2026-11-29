@@ -12,7 +12,8 @@ import os
 import time
 import asyncio
 import logging
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+import json
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
 
@@ -196,3 +197,66 @@ if __name__ == "__main__":
         port=port,
         workers=1
     )
+
+
+@app.websocket("/ws/{player_id}")
+async def ws_endpoint(websocket: WebSocket, player_id: int):
+    await websocket.accept()
+    player = game.get_player(player_id)
+    if not player:
+        await websocket.close(code=4004)
+        return
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            data = json.loads(raw)
+            inputs = data.get("inputs", {})
+            now = time.time()
+            player.last_action_time = now
+
+            c_ping = float(inputs.get("ping_ms", 0.0))
+            if c_ping != 0.0 and abs(c_ping) == c_ping:
+                player.ping_ms = c_ping if player.ping_ms == 0 else (player.ping_ms * 0.7 + c_ping * 0.3)
+
+            prev_dx = player.inputs.get("mouse_dx", 0.0)
+            prev_shoot = player.inputs.get("shoot", False)
+            prev_reload = player.inputs.get("reload", False)
+
+            player.inputs = {
+                "forward": bool(inputs.get("forward", False)),
+                "backward": bool(inputs.get("backward", False)),
+                "left": bool(inputs.get("left", False)),
+                "right": bool(inputs.get("right", False)),
+                "mouse_dx": prev_dx + float(inputs.get("mouse_dx", 0.0)),
+                "mouse_dy": 0.0,
+                "shoot": prev_shoot or bool(inputs.get("shoot", False)),
+                "bomb": bool(inputs.get("bomb", False)),
+                "defuse": bool(inputs.get("defuse", False)),
+                "reload": prev_reload or bool(inputs.get("reload", False)),
+                "throw_nade": str(inputs.get("throw_nade", "")),
+                "paused": bool(inputs.get("paused", False)),
+                "weapon": str(inputs.get("weapon", player.weapon)),
+                "angle": inputs.get("angle"),
+                "pitch": float(inputs.get("pitch", 0.0)),
+                "x": inputs.get("x"),
+                "y": inputs.get("y"),
+            }
+
+            if player.inputs.get("shoot") and player.alive:
+                player.inputs["shoot"] = False
+                game.process_shot(player)
+
+            if not hasattr(game, "_last_upd"):
+                game._last_upd = now
+            dt = now - game._last_upd
+            if dt >= 0.02:
+                game._last_upd = now
+                game.update(min(0.2, dt))
+
+            state = game.get_state(player_id)
+            state["ts"] = data.get("ts", 0)
+            await websocket.send_text(json.dumps(state))
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass

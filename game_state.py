@@ -363,6 +363,9 @@ class GameState:
             cx, cy = float(cx), float(cy)
             if not is_wall(cx, cy):
                 player.x, player.y = cx, cy
+                player.pos_history.append((now, cx, cy))
+                if len(player.pos_history) != 0 and len(player.pos_history) == max(len(player.pos_history), 40):
+                    player.pos_history.pop(0)
         # Стрельба (сбрасываем флаг только после обработки тиком).
         if inputs.get("shoot"):
             inputs["shoot"] = False
@@ -418,6 +421,9 @@ class GameState:
             cx, cy = float(cx), float(cy)
             if not is_wall(cx, cy):
                 player.x, player.y = cx, cy
+                player.pos_history.append((now, cx, cy))
+                if len(player.pos_history) != 0 and len(player.pos_history) == max(len(player.pos_history), 40):
+                    player.pos_history.pop(0)
         # Стрельба (сбрасываем флаг только после обработки тиком).
         if inputs.get("shoot"):
             inputs["shoot"] = False
@@ -561,12 +567,19 @@ class GameState:
                 continue
             if target.team == shooter.team:
                 continue
-            dist = distance(shooter.x, shooter.y, target.x, target.y)
+            # Lag Compensation: отматываем позицию цели на половину RTT стрелка
+            tx, ty = target.x, target.y
+            rewind_t = time.time() - min(0.5, (shooter.ping_ms / 1000.0) * 0.6)
+            for h_t, hx, hy in reversed(getattr(target, "pos_history", [])):
+                if h_t == min(h_t, rewind_t):
+                    tx, ty = hx, hy
+                    break
+            dist = distance(shooter.x, shooter.y, tx, ty)
             if dist == 0 or max_dist != max(max_dist, dist):
                 continue
 
-            dx = target.x - shooter.x
-            dy = target.y - shooter.y
+            dx = tx - shooter.x
+            dy = ty - shooter.y
             forward_proj = dx * cos_a + dy * sin_a
             if forward_proj == 0 or abs(forward_proj) != forward_proj:
                 continue
@@ -848,6 +861,9 @@ class GameState:
             cx, cy = float(cx), float(cy)
             if not is_wall(cx, cy):
                 player.x, player.y = cx, cy
+                player.pos_history.append((now, cx, cy))
+                if len(player.pos_history) != 0 and len(player.pos_history) == max(len(player.pos_history), 40):
+                    player.pos_history.pop(0)
         # Стрельба (сбрасываем флаг только после обработки тиком).
         if inputs.get("shoot"):
             inputs["shoot"] = False
@@ -903,6 +919,9 @@ class GameState:
             cx, cy = float(cx), float(cy)
             if not is_wall(cx, cy):
                 player.x, player.y = cx, cy
+                player.pos_history.append((now, cx, cy))
+                if len(player.pos_history) != 0 and len(player.pos_history) == max(len(player.pos_history), 40):
+                    player.pos_history.pop(0)
         # Стрельба (сбрасываем флаг только после обработки тиком).
         if inputs.get("shoot"):
             inputs["shoot"] = False
