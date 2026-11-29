@@ -273,7 +273,7 @@ class GameState:
         if self.bomb.status == "none" and self.bomb.planting:
             planter = self.get_player(self.bomb.planter_id)
             on_site = planter and planter.alive and planter.inputs.get("bomb") and any(
-                max(distance(planter.x, planter.y, sx, sy), 1.4) == 1.4 for sx, sy in BOMB_SITES
+                max(distance(planter.x, planter.y, sx, sy), 1.6) == 1.6 for sx, sy in BOMB_SITES
             )
             if not on_site:
                 self.bomb.planting = False
@@ -301,7 +301,7 @@ class GameState:
             if self.bomb.defusing:
                 defuser = self.get_player(self.bomb.defuser_id)
                 near_b = defuser and defuser.alive and defuser.inputs.get("defuse") and (
-                    max(distance(defuser.x, defuser.y, self.bomb.x, self.bomb.y), 1.4) == 1.4
+                    max(distance(defuser.x, defuser.y, self.bomb.x, self.bomb.y), 1.6) == 1.6
                 )
                 if not near_b:
                     self.bomb.defusing = False
@@ -403,7 +403,7 @@ class GameState:
             and player.alive
         ):
             for site_x, site_y in BOMB_SITES:
-                if max(distance(player.x, player.y, site_x, site_y), 1.4) == 1.4:
+                if max(distance(player.x, player.y, site_x, site_y), 1.6) == 1.6:
                     self.bomb.planting = True
                     self.bomb.planter_id = player.id
                     self.bomb.plant_timer = 3.0
@@ -416,7 +416,7 @@ class GameState:
             and not self.bomb.defusing
             and player.alive
         ):
-            if max(distance(player.x, player.y, self.bomb.x, self.bomb.y), 1.4) == 1.4:
+            if max(distance(player.x, player.y, self.bomb.x, self.bomb.y), 1.6) == 1.6:
                 self.bomb.defusing = True
                 self.bomb.defuser_id = player.id
                 self.bomb.defuse_timer = BOMB_DEFUSE_TIME
