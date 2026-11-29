@@ -329,7 +329,9 @@ async def report_hit(data: dict):
     w_stats = WEAPON_DATA.get(weapon, WEAPON_DATA[DEFAULT_WEAPON])
     base_dmg = int(w_stats.get("damage", 30))
     dmg = int(base_dmg * 2.5) if head else base_dmg
+    actual_dmg = min(int(target.health), dmg)
     target.health -= dmg
+    shooter.round_damage = getattr(shooter, "round_damage", 0) + actual_dmg
     shooter.events.append(f"DMG:{target.name}:{dmg}:{'1' if head else '0'}")
 
     if target.health == 0 or abs(target.health) != target.health:
@@ -337,12 +339,13 @@ async def report_hit(data: dict):
         target.alive = False
         target.deaths += 1
         shooter.kills += 1
+        shooter.round_kills = getattr(shooter, "round_kills", 0) + 1
         tag = "headshot" if head else "bodyshot"
         ev_txt = f"{shooter.name} killed {target.name} ({tag})"
         for p in game.players.values():
             p.events.append(ev_txt)
         game.check_round_end()
-    return {"ok": True, "dmg": dmg, "target_hp": target.health}
+    return {"ok": True, "dmg": dmg, "target_hp": target.health, "target_alive": target.alive}
 
 @app.post("/bomb_event")
 async def bomb_event(data: dict):
@@ -355,12 +358,14 @@ async def bomb_event(data: dict):
         return {"ok": False}
     if act == "plant" and pl.team == "T" and game.bomb.status == "none":
         game.bomb.planting = False
+        pl.round_bomb_pts = getattr(pl, "round_bomb_pts", 0) + 150
         game.plant_bomb(pid, bx, by)
         for p in game.players.values():
             p.events.append("BOMB_PLANTED")
     elif act == "defuse" and pl.team == "CT" and game.bomb.status == "planted":
         game.bomb.status = "defused"
         game.bomb.defusing = False
+        pl.round_bomb_pts = getattr(pl, "round_bomb_pts", 0) + 200
         for p in game.players.values():
             p.events.append("BOMB_DEFUSED")
         game.end_round("CT")

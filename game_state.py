@@ -49,6 +49,9 @@ class Player:
     alive: bool = True
     last_shot_time: float = 0.0
     kills: int = 0
+    round_kills: int = 0
+    round_damage: int = 0
+    round_bomb_pts: int = 0
     deaths: int = 0
     last_action_time: float = field(default_factory=time.time)
     pos_history: list = field(default_factory=list)
@@ -714,13 +717,20 @@ class GameState:
 
         candidates = [p for p in self.players.values() if p.team == winner] or list(self.players.values())
         if candidates:
-            mvp = max(candidates, key=lambda p: (p.kills, -p.deaths))
+            def _mvp_score(pl):
+                rk = getattr(pl, "round_kills", 0)
+                rd = getattr(pl, "round_damage", 0)
+                rb = getattr(pl, "round_bomb_pts", 0)
+                return (rk * 100 + rd + rb, rk, -pl.deaths)
+            mvp = max(candidates, key=_mvp_score)
             self.round.mvp_name = mvp.name
-            self.round.mvp_kills = mvp.kills
+            self.round.mvp_kills = getattr(mvp, "round_kills", 0)
+            self.round.mvp_dmg = getattr(mvp, "round_damage", 0)
         else:
             self.round.mvp_name = ""
             self.round.mvp_kills = 0
-        logger.info(f"Раунд завершён! Победитель: {winner}, MVP: {self.round.mvp_name} ({self.round.mvp_kills})")
+            self.round.mvp_dmg = 0
+        logger.info(f"Раунд завершён! Победитель: {winner}, MVP: {self.round.mvp_name} ({self.round.mvp_kills} киллов, {self.round.mvp_dmg} урона)")
 
     def start_round(self):
         self.round.phase = "playing"
@@ -1210,22 +1220,19 @@ class GameState:
         )
 
     def check_round_end(self):
-        if self.round.phase != "playing":
+        if self.round.phase == "ended":
             return
-        # Не заканчиваем раунд, пока одной из команд физически нет.
-        if not self.has_team("T") or not self.has_team("CT"):
+        t_players = [p for p in self.players.values() if p.team == "T"]
+        ct_players = [p for p in self.players.values() if p.team == "CT"]
+        if not t_players or not ct_players:
             return
-        alive_t = [
-            player for player in self.players.values()
-            if player.alive and player.team == "T"
-        ]
-        alive_ct = [
-            player for player in self.players.values()
-            if player.alive and player.team == "CT"
-        ]
-        if not alive_t:
+        if self.round.phase == "waiting":
+            self.round.phase = "playing"
+        t_alive = any(p.alive for p in t_players)
+        ct_alive = any(p.alive for p in ct_players)
+        if not t_alive and self.bomb.status != "planted":
             self.end_round("CT")
-        elif not alive_ct:
+        elif not ct_alive:
             self.end_round("T")
 
     def reset_round(self):
