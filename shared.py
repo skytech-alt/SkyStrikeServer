@@ -120,3 +120,13 @@ def is_blocked_3d(x: float, y: float, z_feet: float = 0.0, crouching: bool = Fal
 
 def is_wall(x: float, y: float) -> bool:
     return is_blocked_3d(x, y, 0.0, False, 0.20)
+
+
+MAX_HEALTH = 100
+PLAYER_RADIUS = 0.22
+BOMB_PLANT_TIME = 3.0
+ROUND_END_TIME = 4.5
+TICK_RATE = 20
+
+def distance(x1: float, y1: float, x2: float, y2: float) -> float:
+    return math.hypot(x2 - x1, y2 - y1)
