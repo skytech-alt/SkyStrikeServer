@@ -399,6 +399,83 @@ class GameState:
             inputs.get("bomb")
             and player.team == "T"
             and self.bomb.status == "none"
+            and not getattr(self.bomb, "planting", False)
+            and player.alive
+        ):
+            for site_x, site_y in BOMB_SITES:
+                if max(distance(player.x, player.y, site_x, site_y), 1.8) == 1.8:
+                    self.bomb.planting = True
+                    self.bomb.planter_id = player.id
+                    self.bomb.plant_timer = 3.0
+                    break
+        # Обезвреживание (удержание E рядом с бомбой 5.0 сек).
+        if (
+            inputs.get("defuse")
+            and player.team == "CT"
+            and self.bomb.status == "planted"
+            and not self.bomb.defusing
+            and player.alive
+        ):
+            if max(distance(player.x, player.y, self.bomb.x, self.bomb.y), 1.8) == 1.8:
+                self.bomb.defusing = True
+                self.bomb.defuser_id = player.id
+                self.bomb.defuse_timer = BOMB_DEFUSE_TIME
+        # Перезарядка.
+        if player.reloading:
+            player.reload_timer -= dt
+            if player.reload_timer <= 0:
+                player.reloading = False
+                player.ammo = player.max_ammo
+        # ПОВОРОТ. ВАЖНО: mouse_dx — это уже накопленная дельта от клиента.
+        # Просто прибавляем её ОДИН раз и сбрасываем. Никаких *dt*10.
+        mouse_dx = inputs.get("mouse_dx", 0.0)
+        if mouse_dx != 0:
+            player.angle = (player.angle + mouse_dx) % (2 * math.pi)
+            inputs["mouse_dx"] = 0.0  # сбросить — клиент пришлёт новую дельту
+        # Движение.
+        dx, dy = 0.0, 0.0
+        if inputs.get("forward"):
+            dx += math.cos(player.angle)
+            dy += math.sin(player.angle)
+        if inputs.get("backward"):
+            dx -= math.cos(player.angle)
+            dy -= math.sin(player.angle)
+        if inputs.get("left"):
+            dx += math.cos(player.angle - math.pi / 2)
+            dy += math.sin(player.angle - math.pi / 2)
+        if inputs.get("right"):
+            dx += math.cos(player.angle + math.pi / 2)
+            dy += math.sin(player.angle + math.pi / 2)
+        length = math.hypot(dx, dy)
+        if length > 0:
+            dx /= length
+            dy /= length
+            new_x = player.x + dx * PLAYER_SPEED * dt
+            new_y = player.y + dy * PLAYER_SPEED * dt
+            if not is_wall(new_x, player.y) and not self.collides_with_players(
+                new_x, player.y, player.id
+            ):
+                player.x = new_x
+            if not is_wall(player.x, new_y) and not self.collides_with_players(
+                player.x, new_y, player.id
+            ):
+                player.y = new_y
+        # Стрельба (сбрасываем флаг только после обработки тиком).
+        if inputs.get("shoot"):
+            inputs["shoot"] = False
+            if (
+                not player.reloading
+                and player.ammo > 0
+                and now - player.last_shot_time >= w_stats["fire_rate"]
+            ):
+                player.last_shot_time = now
+                player.ammo -= 1
+                self.process_shot(player)
+        # Установка бомбы (удержание B на пленте 3.0 сек).
+        if (
+            inputs.get("bomb")
+            and player.team == "T"
+            and self.bomb.status == "none"
             and not self.bomb.planting
             and player.alive
         ):
