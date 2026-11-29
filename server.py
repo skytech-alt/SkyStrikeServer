@@ -1,3 +1,4 @@
+from shared import WEAPON_DATA, DEFAULT_WEAPON
 # server.py
 # SkyStrike Server — версия 0.7.0
 # Исправления:
