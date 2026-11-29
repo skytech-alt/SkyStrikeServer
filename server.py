@@ -293,3 +293,21 @@ async def ws_endpoint(websocket: WebSocket, player_id: int):
     finally:
         if _ws_queues.get(player_id) is out_q:
             del _ws_queues[player_id]
+
+
+_rtc_mailbox = {}
+
+@app.post("/rtc/signal")
+async def rtc_post_signal(data: dict):
+    to_id = int(data.get("to", -1))
+    from_id = int(data.get("from", -1))
+    if to_id != -1 and from_id != -1:
+        box = _rtc_mailbox.setdefault(to_id, [])
+        box.append(data)
+        logger.info(f"[RTC-HTTP] {data.get('sdp_type')} от {from_id} -> {to_id}")
+    return {"ok": True}
+
+@app.get("/rtc/poll/{player_id}")
+async def rtc_poll_signals(player_id: int):
+    msgs = _rtc_mailbox.pop(player_id, [])
+    return {"signals": msgs}
