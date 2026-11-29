@@ -206,10 +206,13 @@ async def ws_endpoint(websocket: WebSocket, player_id: int):
     if not player:
         await websocket.close(code=4004)
         return
-    try:
+    last_ts = [0.0]
+
+    async def recv_loop():
         while True:
             raw = await websocket.receive_text()
             data = json.loads(raw)
+            last_ts[0] = float(data.get("ts", 0.0))
             inputs = data.get("inputs", {})
             now = time.time()
             player.last_action_time = now
@@ -253,10 +256,16 @@ async def ws_endpoint(websocket: WebSocket, player_id: int):
                 game._last_upd = now
                 game.update(min(0.2, dt))
 
+    async def send_loop():
+        while True:
             state = game.get_state(player_id)
-            state["ts"] = data.get("ts", 0)
-            await websocket.send_text(json.dumps(state))
+            state["ts"] = last_ts[0]
+            await websocket.send_text(json.dumps(state, default=str))
+            await asyncio.sleep(0.035)
+
+    try:
+        await asyncio.gather(recv_loop(), send_loop())
     except WebSocketDisconnect:
         pass
-    except Exception:
-        pass
+    except Exception as e:
+        logger.error(f"WS error for player {player_id}: {e}")
