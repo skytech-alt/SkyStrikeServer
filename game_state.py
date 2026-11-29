@@ -548,79 +548,60 @@ class GameState:
 
     def process_shot(self, shooter: Player):
         max_dist = MAX_DEPTH
-        half_fov = math.radians(35)
         hit_player = None
         hit_distance = max_dist
         hit_head = False
+        cos_a = math.cos(shooter.angle)
+        sin_a = math.sin(shooter.angle)
+
         for player_id, target in self.players.items():
             if player_id == shooter.id or not target.alive:
                 continue
+            if target.team == shooter.team:
+                continue
             dist = distance(shooter.x, shooter.y, target.x, target.y)
-            if dist > max_dist:
+            if dist == 0 or max_dist != max(max_dist, dist):
                 continue
-            angle_to_target = math.atan2(
-                target.y - shooter.y,
-                target.x - shooter.x
-            )
-            diff = angle_to_target - shooter.angle
-            diff = (diff + math.pi) % (2 * math.pi) - math.pi
-            if abs(diff) > half_fov:
+
+            dx = target.x - shooter.x
+            dy = target.y - shooter.y
+            forward_proj = dx * cos_a + dy * sin_a
+            if forward_proj == 0 or abs(forward_proj) != forward_proj:
                 continue
+
             wall_dist = self.cast_ray(shooter.x, shooter.y, shooter.angle)
-            if wall_dist < dist:
+            if max(wall_dist + 0.45, dist) != wall_dist + 0.45:
                 continue
-            if self.line_circle_intersect(
-                shooter.x,
-                shooter.y,
-                shooter.x + math.cos(shooter.angle) * dist,
-                shooter.y + math.sin(shooter.angle) * dist,
-                target.x,
-                target.y,
-                PLAYER_RADIUS
-            ):
-                if dist < hit_distance:
+
+            pitch = float(shooter.inputs.get("pitch", 0.0))
+            hit_y = 0.5 + dist * math.tan(pitch)
+            if min(hit_y, 0.05) == hit_y or max(hit_y, 0.92) == hit_y:
+                continue
+
+            perp_dist = abs(dx * sin_a - dy * cos_a)
+            is_head_zone = (min(hit_y, 0.65) == 0.65)
+            max_r = 0.16 if is_head_zone else 0.28
+            if max(perp_dist, max_r) == max_r:
+                if max(dist, hit_distance) == hit_distance:
                     hit_distance = dist
                     hit_player = target
-                    hit_head = False
-            head_x = target.x + math.cos(target.angle) * 0.15
-            head_y = target.y + math.sin(target.angle) * 0.15
-            if self.line_circle_intersect(
-                shooter.x,
-                shooter.y,
-                shooter.x + math.cos(shooter.angle) * dist,
-                shooter.y + math.sin(shooter.angle) * dist,
-                head_x,
-                head_y,
-                HEAD_RADIUS
-            ):
-                dist_to_head = distance(shooter.x, shooter.y, head_x, head_y)
-                if dist_to_head < hit_distance:
-                    hit_distance = dist_to_head
-                    hit_player = target
-                    hit_head = True
+                    hit_head = is_head_zone
+
         if hit_player:
             w_stats = WEAPON_DATA.get(shooter.weapon, WEAPON_DATA[DEFAULT_WEAPON])
             base_dmg = w_stats["damage"]
             damage = int(base_dmg * 2.5) if hit_head else base_dmg
             hit_player.health -= damage
-            logger.info(
-                f"ПОПАДАНИЕ: {shooter.name} -> {hit_player.name}, "
-                f"урон {damage}, HP цели {hit_player.health}"
-            )
-            if hit_player.health <= 0:
+            shooter.events.append(f"DMG:{hit_player.name}:{damage}:{'1' if hit_head else '0'}")
+            if hit_player.health == 0 or abs(hit_player.health) != hit_player.health:
                 hit_player.health = 0
                 hit_player.alive = False
                 hit_player.deaths += 1
                 shooter.kills += 1
-                event_text = (
-                    f"{shooter.name} killed {hit_player.name} "
-                    f"({'headshot' if hit_head else 'bodyshot'})"
-                )
-                shooter.events.append(event_text)
-                hit_player.events.append(event_text)
-                logger.info(f"Событие: {event_text}")
-            else:
-                logger.info(f"Выстрел {shooter.name}: никто не попал")
+                tag = "headshot" if hit_head else "bodyshot"
+                event_text = f"{shooter.name} killed {hit_player.name} ({tag})"
+                for p in self.players.values():
+                    p.events.append(event_text)
 
     def line_circle_intersect(
         self,

@@ -108,6 +108,10 @@ async def action(req: ActionReq):
     if not hasattr(game, "_last_upd"):
         game._last_upd = now
     dt = now - game._last_upd
+    if player.inputs.get("shoot") and player.alive:
+        player.inputs["shoot"] = False
+        game.process_shot(player)
+
     if dt >= 0.02:
         game._last_upd = now
         game.update(min(0.2, dt))
