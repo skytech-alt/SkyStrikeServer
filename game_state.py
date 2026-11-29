@@ -239,8 +239,8 @@ class GameState:
     def respawn_all_players(self):
         t_idx = 0
         ct_idx = 0
-        t_spawns = SPAWNS.get("T", [(1.5, 1.5)])
-        ct_spawns = SPAWNS.get("CT", [(29.5, 29.5)])
+        t_spawns = SPAWNS.get("T", [(4.5, 22.5)])
+        ct_spawns = SPAWNS.get("CT", [(41.5, 22.5)])
         for player in self.players.values():
             player.alive = True
             player.health = 100
