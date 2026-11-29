@@ -126,7 +126,9 @@ class Round:
         return {
             "phase": self.phase,
             "time_left": self.time_left,
-            "winner": self.winner
+            "winner": self.winner,
+            "mvp_name": getattr(self, "mvp_name", ""),
+            "mvp_kills": getattr(self, "mvp_kills", 0)
         }
 
 
@@ -694,7 +696,6 @@ class GameState:
         elif winner == "CT":
             self.wins_CT += 1
 
-        # Выбираем MVP раунда (по максимуму убийств, приоритет у победившей команды)
         candidates = [p for p in self.players.values() if p.team == winner] or list(self.players.values())
         if candidates:
             mvp = max(candidates, key=lambda p: (p.kills, -p.deaths))
@@ -715,7 +716,6 @@ class GameState:
         self.reset_bomb()
         self.respawn_all_players()
         self.spawn_grace_until = time.time() + 0.8
-        logger.info("Новый раунд начался, все игроки на спавнах!")
 
     def respawn_all_players(self):
         for player in self.players.values():
