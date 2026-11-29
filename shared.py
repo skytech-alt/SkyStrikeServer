@@ -162,3 +162,8 @@ MAX_PLAYERS = 16
 HEAD_DAMAGE = 90
 BODY_DAMAGE = 30
 LEG_DAMAGE = 22
+
+from mirage_3d import *
+
+def is_wall(x: float, y: float) -> bool:
+    return is_blocked_3d_world(x, y, 0.0, False, 0.20)
