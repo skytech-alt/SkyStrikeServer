@@ -1,197 +1,93 @@
-# mirage_3d.py — Настоящая 3D-геометрия de_mirage (браши, лестницы, крыши, 3D-коллизии)
-import math
+# mirage_3d.py — 3D-физика и коллизии по реальной геометрии de_mirage (.glb)
+import os, sys, math
+import numpy as np
 
-# Формат 3D-браша: (x1, y1, z1, x2, y2, z2, tex_key)
-# Формат лестницы/рампы: (x1, y1, z1_low, x2, y2, z2_high, axis, dir_sign, tex_key)
-# axis: 'x' или 'y'; dir_sign: +1 (подъём в сторону увеличения координаты) или -1
+def _res_path(rel_path):
+    base = getattr(sys, '_MEIPASS', os.path.abspath("."))
+    return os.path.join(base, rel_path)
 
-BOXES = []
-RAMPS = []
-
-def box(x1, y1, z1, x2, y2, z2, tex='6'):
-    BOXES.append((float(min(x1, x2)), float(min(y1, y2)), float(min(z1, z2)),
-                  float(max(x1, x2)), float(max(y1, y2)), float(max(z1, z2)), tex))
-
-def ramp(x1, y1, z_lo, x2, y2, z_hi, axis='y', d=-1, tex='1'):
-    RAMPS.append((float(min(x1, x2)), float(min(y1, y2)), float(z_lo),
-                  float(max(x1, x2)), float(max(y1, y2)), float(z_hi), axis, int(d), tex))
-
-def room(x1, y1, z1, x2, y2, z2, wall_tex='6', floor_tex='floor', roof_tex='8', has_roof=True):
-    # Пол
-    box(x1, y1, z1 - 0.15, x2, y2, z1, floor_tex)
-    # Потолок / крыша
-    if has_roof:
-        box(x1, y1, z2, x2, y2, z2 + 0.18, roof_tex)
-
-# ================= 1. ВНЕШНИЙ ПЕРИМЕТР КАРТЫ (64x64) =================
-box(0, 0, -1.2, 64, 1, 2.8, '#')
-box(0, 63, -1.2, 64, 64, 2.8, '#')
-box(0, 0, -1.2, 1, 64, 2.8, '#')
-box(63, 0, -1.2, 64, 64, 2.8, '#')
-
-# ================= 2. T-SPAWN (слева снизу: x=3..18, y=48..61, z=0.0) =================
-box(2, 46, -0.2, 22, 62, 0.0, 'floor')
-box(2, 46, 0.0, 22, 47, 2.2, '6')   # северная стена T-спавна (с проходами в Palace и Ramp)
-
-# ================= 3. ДВОРЕЦ / АПАРТАМЕНТЫ A (Palace: x=2..9, y=14..46, z=1.15) =================
-# Лестница из T-спавна во Дворец (x=3..7, y=42..47, подъём 0.0 -> 1.15 на север y=-1)
-ramp(3, 42, 0.0, 7, 47, 1.15, axis='y', d=-1, tex='3')
-# Пол Дворца (z=1.15) и крыша над Дворцом (z=2.35)
-box(2, 13, 0.95, 9, 42, 1.15, '3')
-box(2, 13, 2.35, 9, 42, 2.55, '8')
-# Стены Дворца
-box(2, 13, 0.0, 3, 46, 2.55, '3')
-box(8, 22, 0.0, 9, 42, 2.55, '6')
-# Колонны внутри Дворца
-box(4.5, 32, 1.15, 5.5, 33, 2.35, '7')
-box(4.5, 24, 1.15, 5.5, 25, 2.35, '7')
-# Выход-балкон Дворца на плент A (x=8..11, y=14..18, z=1.15) с перилами
-box(8, 14, 1.0, 11.2, 18, 1.15, '8')
-box(8, 13, 0.0, 11.2, 14, 2.55, '6')
-box(10.9, 14, 1.15, 11.2, 18, 1.48, '5') # бортик балкона
-
-# ================= 4. A-РАМПА И ТЕТРИС (x=10..17, y=24..46) =================
-box(9, 24, -0.2, 18, 46, 0.0, 'floor')
-box(17, 24, 0.0, 18, 46, 2.2, '6')  # стена между Рампой и Мидом
-# Подъём A-Рампы (y=24..31, 0.0 -> 0.40)
-ramp(10, 24, 0.0, 17, 31, 0.40, axis='y', d=-1, tex='1')
-# ТЕТРИС (ступенчатые ящики у выхода с Рампы, по которым можно запрыгнуть на балкон Дворца!)
-box(9.2, 20.5, 0.40, 11.8, 23.0, 0.78, '2')
-box(9.2, 18.2, 0.40, 11.2, 20.5, 1.12, '2')
-
-# ================= 5. ПЛЕНТ A (A Site: x=9..26, y=6..24, z=0.40) =================
-box(9, 4, 0.0, 27, 24, 0.40, 'floor')
-# Укрытия на пленте A: Triple Box, Firebox, Default
-box(15.5, 11.5, 0.40, 17.5, 13.5, 1.35, '2') # Triple
-box(14.0, 8.0, 0.40, 15.6, 9.6, 0.90, '5')   # Firebox
-box(19.5, 13.0, 0.40, 21.0, 14.5, 0.92, '2') # Default
-# Сэндвич и Лестница (Stairs) у выхода в Джангл
-box(21.5, 17.5, 0.40, 23.5, 18.5, 1.35, '7')
-ramp(21.5, 15.0, 0.40, 24.5, 17.5, 0.75, axis='x', d=1, tex='7')
-
-# ================= 6. CT-SPAWN, ТИКЕТ И ДЖАНГЛ (x=24..38, y=4..18) =================
-box(27, 3, -0.2, 41, 13, 0.0, 'floor')
-ramp(25.5, 6, 0.0, 27.5, 10, 0.40, axis='x', d=-1, tex='7') # спуск с A на CT
-box(26.5, 10.5, 0.40, 28.2, 12.2, 1.25, '4') # Тикет-будка (Ticket)
-# Джангл (Jungle: x=24..33, y=13..18, z=0.40)
-box(24, 13, 0.0, 33, 18, 0.40, 'floor')
-box(24, 13, 1.85, 33, 18, 2.05, '8') # крыша Джангла
-
-# ================= 7. КОННЕКТОР И МИД (Connector & Mid: x=20..36, y=18..46) =================
-# Лестница Коннектора (спуск с A/Джангла z=0.40 на Мид z=0.0)
-ramp(21, 18, 0.0, 25, 24, 0.40, axis='y', d=-1, tex='7')
-box(20, 18, 0.0, 21, 26, 2.2, '7')
-box(25, 18, 0.0, 26, 26, 2.2, '7')
-# Площадь Мида (x=20..36, y=24..48, z=0.0)
-box(20, 24, -0.2, 37, 48, 0.0, 'floor')
-# Ящики на Топ Миду (Top Mid Boxes)
-box(23.5, 39.0, 0.0, 25.5, 41.0, 0.52, '2')
-box(25.5, 39.5, 0.0, 27.0, 41.0, 0.95, '2')
-# Проход с T-спавна на Мид
-box(18, 46, 0.0, 22, 47, 2.2, '6')
-
-# ================= 8. СНАЙПЕРСКОЕ ОКНО МИДА (Window: x=28..35, y=17..22, z=0.85) =================
-box(28, 17, 0.0, 35, 22, 0.85, '7')        # пол Окна (высота 0.85)
-box(28, 17, 2.05, 35, 22, 2.25, '8')       # крыша Окна
-box(28, 17, 0.85, 29, 22, 2.05, '7')       # левая стена Окна
-box(34, 17, 0.85, 35, 22, 2.05, '7')       # правая стена Окна
-# Передняя стена Окна с проёмом (подоконник 0.85..1.18, верхняя перемычка 1.85..2.05)
-box(29, 21.2, 0.85, 34, 22.0, 1.18, '7')
-box(29, 21.2, 1.85, 34, 22.0, 2.05, '7')
-# Лестница из Джангла в Окно
-ramp(30, 14, 0.40, 33, 17, 0.85, axis='y', d=1, tex='7')
-
-# ================= 9. АНДЕРПАСС (Underpass под Мидом: x=33..37, y=22..37, z=-0.90) =================
-# Спуск с Мида в Андерпасс (x=30..34, y=33..36, 0.0 -> -0.90)
-ramp(30, 33, -0.90, 34, 36, 0.0, axis='x', d=-1, tex='1')
-# Подземный коридор Андерпасса (пол z=-0.90, потолок z=-0.15 под Шортом!)
-box(33, 21, -1.1, 37, 37, -0.90, '1')
-box(33, 21, -0.15, 37, 37, 0.0, '8')
-box(32.2, 21, -1.1, 33.0, 33, 0.0, '1')
-box(37.0, 21, -1.1, 37.8, 37, 0.0, '1')
-# Подъём из Андерпасса в B-Апартаменты (x=37..43, y=26..29, -0.90 -> +0.85)
-ramp(37, 26, -0.90, 44, 29, 0.85, axis='x', d=1, tex='3')
-
-# ================= 10. ШОРТ / КЭТВОК (Short / Catwalk: x=35..46, y=18..23, z=0.35) =================
-ramp(34, 22, 0.0, 37, 25, 0.35, axis='y', d=-1, tex='7')
-box(35, 18, 0.0, 46, 22, 0.35, 'floor')
-box(35, 17, 0.35, 45, 18, 1.75, '7')
-
-# ================= 11. B-АПАРТАМЕНТЫ И ПЛЕНТ B (B Apts & B Site: x=44..61, y=6..46) =================
-# Проход с T-спавна в B-Апартаменты (x=22..56, y=46..54) + лестница на второй этаж B-Apts
-box(22, 46, -0.2, 58, 56, 0.0, 'floor')
-ramp(49, 41, 0.0, 54, 46, 0.85, axis='y', d=-1, tex='3')
-# Второй этаж B-Апартаментов (x=45..58, y=23..41, пол z=0.85, крыша z=2.05)
-box(45, 23, 0.65, 58, 41, 0.85, '3')
-box(45, 23, 2.05, 58, 41, 2.25, '8')
-box(57, 23, 0.0, 58, 41, 2.25, '3')
-box(45, 25, 0.0, 46, 41, 2.25, '3')
-# Окна B-Апартаментов на плент B (y=23, подоконник 0.85..1.18)
-box(46, 23, 0.85, 57, 23.8, 1.18, '3')
-box(46, 23, 1.85, 57, 23.8, 2.05, '3')
-# Плент B (B Site: x=45..61, y=6..23, z=0.25)
-box(45, 4, 0.0, 61, 23, 0.25, 'floor')
-# Фургон (Van) и ящики на пленте B
-box(46.2, 16.5, 0.25, 48.8, 19.5, 0.82, '4') # Фургон (Van)
-box(52.0, 11.5, 0.25, 54.0, 13.5, 1.15, '2') # Центр B
-box(55.5, 15.0, 0.25, 57.2, 16.7, 0.75, '5') # Укрытие B
-# Маркет / Кухня (Market: x=38..45, y=6..16) соединяет B с CT-Spawn
-box(38, 4, -0.2, 45, 16, 0.0, 'floor')
-box(38, 4, 1.85, 45, 16, 2.05, '8')
-ramp(44, 9, 0.0, 46, 13, 0.25, axis='x', d=1, tex='4')
-
-# ================= ТОЧКИ СПАВНА И ПЛЕНТОВ A / B =================
 MAP_WIDTH = 64
 MAP_HEIGHT = 64
-BOMB_SITES_3D = [(17.5, 10.5, 0.40), (53.5, 10.5, 0.25)]
-BOMB_SITES = [(17.5, 10.5), (53.5, 10.5)]
-
-SPAWNS_3D = {
-    "T": [(6.0, 52.0, 0.0), (9.0, 52.0, 0.0), (12.0, 52.0, 0.0), (6.0, 55.0, 0.0), (9.0, 55.0, 0.0), (12.0, 55.0, 0.0)],
-    "CT": [(30.0, 6.0, 0.0), (33.0, 6.0, 0.0), (36.0, 6.0, 0.0), (30.0, 8.5, 0.0), (33.0, 8.5, 0.0), (36.0, 8.5, 0.0)],
-}
+BOMB_SITES = [(22.0, 18.0), (44.0, 22.0)]
+BOMB_SITES_3D = [(22.0, 18.0, 0.0), (44.0, 22.0, 0.0)]
 SPAWNS = {
-    "T": [(x, y) for x, y, _ in SPAWNS_3D["T"]],
-    "CT": [(x, y) for x, y, _ in SPAWNS_3D["CT"]],
+    "T": [(14.0, 44.0), (15.5, 44.0), (17.0, 44.0), (14.0, 45.5)],
+    "CT": [(33.0, 14.0), (34.5, 14.0), (36.0, 14.0), (33.0, 15.5)],
+}
+SPAWNS_3D = {
+    "T": [(x, y, 0.0) for x, y in SPAWNS["T"]],
+    "CT": [(x, y, 0.0) for x, y in SPAWNS["CT"]],
 }
 
-def _ramp_z_at(r, x, y):
-    x1, y1, zlo, x2, y2, zhi, axis, d, _ = r
-    if axis == 'x':
-        t = (x - x1) / max(0.01, x2 - x1)
-    else:
-        t = (y - y1) / max(0.01, y2 - y1)
-    t = max(0.0, min(1.0, t))
-    if d == -1:
-        t = 1.0 - t
-    return zlo + t * (zhi - zlo)
+_FLOOR_GRID = {}  # (gx, gz) -> sorted list of surface Y heights
+_WALL_GRID = {}   # (gx, gz) -> list of (min_x, max_x, min_y, max_y, min_z, max_z)
+
+def _init_mesh_collision():
+    npz_path = _res_path(os.path.join("assets", "mirage_baked", "geo.npz"))
+    if not os.path.exists(npz_path):
+        return
+    data = np.load(npz_path)
+    names = list(data["names"])
+    for nm in names:
+        arr = data[str(nm)]
+        tris = arr[:, :3].reshape(-1, 3, 3)
+        v0, v1, v2 = tris[:, 0], tris[:, 1], tris[:, 2]
+        normals = np.cross(v1 - v0, v2 - v0)
+        lens = np.linalg.norm(normals, axis=1, keepdims=True)
+        normals = np.divide(normals, np.maximum(lens, 1e-6))
+
+        # Треугольники пола и лестниц (нормаль смотрит вверх: ny > 0.45)
+        floor_mask = normals[:, 1] > 0.45
+        f_tris = tris[floor_mask]
+        if len(f_tris) > 0:
+            centers = f_tris.mean(axis=1)
+            for cx, cy, cz in centers:
+                key = (int(math.floor(cx * 2.0)), int(math.floor(cz * 2.0)))
+                lst = _FLOOR_GRID.setdefault(key, [])
+                if not any(abs(h - cy) < 0.08 for h in lst):
+                    lst.append(float(cy))
+
+        # Вертикальные стены (|ny| <= 0.45)
+        wall_mask = np.abs(normals[:, 1]) <= 0.45
+        w_tris = tris[wall_mask]
+        if len(w_tris) > 0:
+            w_min = w_tris.min(axis=1)
+            w_max = w_tris.max(axis=1)
+            for i in range(len(w_tris)):
+                x1, y1, z1 = w_min[i]
+                x2, y2, z2 = w_max[i]
+                if y2 - y1 < 0.22:
+                    continue
+                gx1, gx2 = int(math.floor(x1)), int(math.floor(x2))
+                gz1, gz2 = int(math.floor(z1)), int(math.floor(z2))
+                for gx in range(gx1, gx2 + 1):
+                    for gz in range(gz1, gz2 + 1):
+                        _WALL_GRID.setdefault((gx, gz), []).append((float(x1), float(x2), float(y1), float(y2), float(z1), float(z2)))
+
+_init_mesh_collision()
 
 def get_floor_height_3d(x: float, y: float, z_feet: float = 0.0) -> float:
-    best_z = -1.2
-    step_limit = z_feet + 0.24  # Автоподъём на ступеньки и пороги до 0.24 м
-    for x1, y1, z1, x2, y2, z2, _ in BOXES:
-        if x1 - 0.16 <= x <= x2 + 0.16 and y1 - 0.16 <= y <= y2 + 0.16:
-            if z2 <= step_limit and z2 > best_z:
-                best_z = z2
-    for r in RAMPS:
-        x1, y1, zlo, x2, y2, zhi, _, _, _ = r
-        if x1 - 0.16 <= x <= x2 + 0.16 and y1 - 0.16 <= y <= y2 + 0.16:
-            rz = _ramp_z_at(r, x, y)
-            if rz <= step_limit + 0.12 and rz > best_z:
-                best_z = rz
-    return best_z
+    if not _FLOOR_GRID:
+        return 0.0
+    gx, gz = int(math.floor(x * 2.0)), int(math.floor(y * 2.0))
+    best_h = -5.0
+    limit = z_feet + 0.28
+    for dx in (-1, 0, 1):
+        for dz in (-1, 0, 1):
+            for h in _FLOOR_GRID.get((gx + dx, gz + dz), ()):
+                if h <= limit and h > best_h:
+                    best_h = h
+    return best_h if best_h > -4.5 else 0.0
 
 def is_blocked_3d_world(x: float, y: float, z_feet: float = 0.0, crouching: bool = False, radius: float = 0.22) -> bool:
-    if x < 1.2 or x > 62.8 or y < 1.2 or y > 62.8:
-        return True
+    if not _WALL_GRID:
+        return False
     player_h = 0.46 if crouching else 0.84
-    z_min = z_feet + 0.18  # Порог ступеньки: препятствия ниже 0.18м перешагиваются автоматически
-    z_max = z_feet + player_h
-    px1, px2 = x - radius, x + radius
-    py1, py2 = y - radius, y + radius
-
-    for bx1, by1, bz1, bx2, by2, bz2, _ in BOXES:
-        if px2 > bx1 and px1 < bx2 and py2 > by1 and py1 < by2:
-            if z_max > bz1 and z_min < bz2:
+    y_lo = z_feet + 0.22
+    y_hi = z_feet + player_h
+    gx, gz = int(math.floor(x)), int(math.floor(y))
+    for bx1, by1, bz1, bx2, by2, bz2 in _WALL_GRID.get((gx, gz), ()):
+        if x + radius > bx1 and x - radius < bx2 and y + radius > bz1 and y - radius < bz2:
+            if y_hi > by1 and y_lo < by2:
                 return True
     return False
