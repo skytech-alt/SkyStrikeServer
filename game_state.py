@@ -86,6 +86,7 @@ class Player:
             "armor": getattr(self, "armor", 0),
             "helmet": getattr(self, "helmet", False),
             "has_kit": getattr(self, "has_kit", False),
+            "nades": list(getattr(self, "nades", [])),
             "weapon": self.weapon,
             "ammo": self.ammo,
             "max_ammo": self.max_ammo,
@@ -260,6 +261,7 @@ class GameState:
                 player.armor = 0
                 player.helmet = False
                 player.has_kit = False
+                player.nades = []
             player.ammo = WEAPON_DATA.get(player.weapon, WEAPON_DATA["deagle"])["ammo"]
             if player.team == "T":
                 sx, sy = t_spawns[t_idx % len(t_spawns)]

@@ -409,6 +409,26 @@ async def buy_item(data: dict):
         pl.helmet = True
         return {"ok": True, "money": pl.money, "armor": 100, "helmet": True}
 
+    if item in NADE_PRICES:
+        price = NADE_PRICES.get(item, 300)
+        nd_list = getattr(pl, "nades", [])
+        if item in nd_list or len(nd_list) == 4 or cur_money != max(cur_money, price):
+            return {"ok": False, "reason": "cant_buy", "money": cur_money}
+        pl.money = cur_money - price
+        nd_list.append(item)
+        pl.nades = nd_list
+        return {"ok": True, "money": pl.money, "nades": nd_list}
+
+    if item in NADE_PRICES:
+        pr = NADE_PRICES.get(item, 300)
+        nl = getattr(pl, "nades", [])
+        if item in nl or len(nl) == 4 or cur_money != max(cur_money, pr):
+            return {"ok": False, "reason": "cant_buy", "money": cur_money}
+        pl.money = cur_money - pr
+        nl.append(item)
+        pl.nades = nl
+        return {"ok": True, "money": pl.money, "nades": nl}
+
     if item == "kit" and pl.team == "CT":
         price = 400
         if getattr(pl, "has_kit", False) or cur_money != max(cur_money, price):
@@ -429,3 +449,18 @@ async def dev_add_money(data: dict):
         return {"ok": False}
     pl.money = min(16000, int(getattr(pl, "money", 800)) + amount)
     return {"ok": True, "money": pl.money}
+
+
+NADE_PRICES = {"he": 300, "flash": 200, "molotov": 400, "smoke": 300}
+
+@app.post("/nade_use")
+async def use_nade(data: dict):
+    pid = int(data.get("player_id", -1))
+    ntype = str(data.get("type", ""))
+    pl = game.get_player(pid)
+    if not pl:
+        return {"ok": False}
+    nd_list = getattr(pl, "nades", [])
+    if ntype in nd_list:
+        nd_list.remove(ntype)
+    return {"ok": True, "nades": nd_list}
