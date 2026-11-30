@@ -418,3 +418,14 @@ async def buy_item(data: dict):
         return {"ok": True, "money": pl.money, "has_kit": True}
 
     return {"ok": False}
+
+
+@app.post("/dev/money")
+async def dev_add_money(data: dict):
+    pid = int(data.get("player_id", -1))
+    amount = int(data.get("amount", 10000))
+    pl = game.get_player(pid)
+    if not pl:
+        return {"ok": False}
+    pl.money = min(16000, int(getattr(pl, "money", 800)) + amount)
+    return {"ok": True, "money": pl.money}
