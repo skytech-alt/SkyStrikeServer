@@ -1,4 +1,4 @@
-# mirage_3d.py — Точные координаты de_mirage, твёрдые стены и честная гравитация без взлётов
+# mirage_3d.py — Точная трассировка пола (без спотыканий и провалов) и 3D-коллизии стен
 import os, sys, math
 import numpy as np
 
@@ -23,7 +23,7 @@ SPAWNS = {
     ],
 }
 
-_FLOOR_GRID = {}       # (gx, gz) -> list of surface Y heights (шаг сетки 0.25 м)
+_FLOOR_TRIS_GRID = {}  # (gx, gz) -> list of (v0, v1, v2)
 _WALL_TRIS_GRID = {}   # (gx, gz) -> list of (v0, v1, v2)
 
 def _init_mesh_collision():
@@ -40,24 +40,30 @@ def _init_mesh_collision():
         lens = np.linalg.norm(normals, axis=1, keepdims=True)
         normals = np.divide(normals, np.maximum(lens, 1e-6))
 
-        # Пол и пологие рампы (ny > 0.55)
-        floor_mask = normals[:, 1] > 0.55
+        # Треугольники пола и пандусов (ny > 0.45)
+        floor_mask = normals[:, 1] > 0.45
         f_tris = tris[floor_mask]
         if len(f_tris) > 0:
-            # Сэмплируем центр и середины сторон каждого треугольника пола
-            c0 = f_tris.mean(axis=1)
-            c1 = (f_tris[:, 0] + f_tris[:, 1]) * 0.5
-            c2 = (f_tris[:, 1] + f_tris[:, 2]) * 0.5
-            c3 = (f_tris[:, 2] + f_tris[:, 0]) * 0.5
-            for pts_arr in (c0, c1, c2, c3):
-                for cx, cy, cz in pts_arr:
-                    key = (int(math.floor(cx * 4.0)), int(math.floor(cz * 4.0)))
-                    lst = _FLOOR_GRID.setdefault(key, [])
-                    if not any(abs(h - cy) < 0.04 for h in lst):
-                        lst.append(float(cy))
+            f_min = f_tris.min(axis=1)
+            f_max = f_tris.max(axis=1)
+            for i in range(len(f_tris)):
+                x1, y1, z1 = map(float, f_min[i])
+                x2, y2, z2 = map(float, f_max[i])
+                if y1 > 2.2:
+                    continue  # отсекаем крыши
+                tri_t = (
+                    tuple(map(float, f_tris[i, 0])),
+                    tuple(map(float, f_tris[i, 1])),
+                    tuple(map(float, f_tris[i, 2])),
+                )
+                gx1, gx2 = int(math.floor(x1)), int(math.floor(x2))
+                gz1, gz2 = int(math.floor(z1)), int(math.floor(z2))
+                for gx in range(gx1, gx2 + 1):
+                    for gz in range(gz1, gz2 + 1):
+                        _FLOOR_TRIS_GRID.setdefault((gx, gz), []).append(tri_t)
 
-        # Стены и препятствия (|ny| <= 0.55)
-        wall_mask = np.abs(normals[:, 1]) <= 0.55
+        # Вертикальные стены (|ny| <= 0.45)
+        wall_mask = np.abs(normals[:, 1]) <= 0.45
         w_tris = tris[wall_mask]
         if len(w_tris) > 0:
             w_min = w_tris.min(axis=1)
@@ -65,9 +71,9 @@ def _init_mesh_collision():
             for i in range(len(w_tris)):
                 x1, y1, z1 = map(float, w_min[i])
                 x2, y2, z2 = map(float, w_max[i])
-                if y2 - y1 < 0.18:
+                if y2 - y1 < 0.22:
                     continue
-                tri_tuple = (
+                tri_t = (
                     tuple(map(float, w_tris[i, 0])),
                     tuple(map(float, w_tris[i, 1])),
                     tuple(map(float, w_tris[i, 2])),
@@ -76,38 +82,41 @@ def _init_mesh_collision():
                 gz1, gz2 = int(math.floor(z1)), int(math.floor(z2))
                 for gx in range(gx1, gx2 + 1):
                     for gz in range(gz1, gz2 + 1):
-                        _WALL_TRIS_GRID.setdefault((gx, gz), []).append(tri_tuple)
+                        _WALL_TRIS_GRID.setdefault((gx, gz), []).append(tri_t)
 
 _init_mesh_collision()
 
-
-def has_valid_floor(x: float, y: float) -> bool:
-    if not _FLOOR_GRID:
-        return True
-    gx, gz = int(math.floor(x * 4.0)), int(math.floor(y * 4.0))
-    for dx in (-1, 0, 1):
-        for dz in (-1, 0, 1):
-            if (gx + dx, gz + dz) in _FLOOR_GRID:
-                return True
-    return False
+def _floor_y_in_tri(x: float, z: float, v0, v1, v2):
+    x0, y0, z0 = v0
+    x1, y1, z1 = v1
+    x2, y2, z2 = v2
+    denom = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2)
+    if -1e-6 < denom < 1e-6:
+        return None
+    w0 = ((z1 - z2) * (x - x2) + (x2 - x1) * (z - z2)) / denom
+    if w0 < -0.02 or w0 > 1.02:
+        return None
+    w1 = ((z2 - z0) * (x - x2) + (x0 - x2) * (z - z2)) / denom
+    if w1 < -0.02 or w1 > 1.02:
+        return None
+    w2 = 1.0 - w0 - w1
+    if w2 < -0.02 or w2 > 1.02:
+        return None
+    return w0 * y0 + w1 * y1 + w2 * y2
 
 def get_floor_height_3d(x: float, y: float, z_feet: float = 0.0) -> float:
-    if not _FLOOR_GRID:
+    if not _FLOOR_TRIS_GRID:
         return 0.0
-    # Смотрим строго под ногами игрока (сетка 0.25м), а не в соседних стенах!
-    gx, gz = int(math.floor(x * 4.0)), int(math.floor(y * 4.0))
+    gx, gz = int(math.floor(x)), int(math.floor(y))
     best_h = -5.0
-    # Автоподъём не выше 0.16 м (только плавные ступеньки и пандусы, на ящики — только прыжком!)
-    limit = z_feet + 0.16
-    for h in _FLOOR_GRID.get((gx, gz), ()):
-        if h <= limit and h > best_h:
-            best_h = h
-    if best_h <= -4.5:
-        for dx, dz in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            for h in _FLOOR_GRID.get((gx + dx, gz + dz), ()):
-                if h <= limit and h > best_h:
+    limit = z_feet + 0.22
+    for dgx in (-1, 0, 1):
+        for dgz in (-1, 0, 1):
+            for v0, v1, v2 in _FLOOR_TRIS_GRID.get((gx + dgx, gz + dgz), ()):
+                h = _floor_y_in_tri(x, y, v0, v1, v2)
+                if h is not None and h <= limit and h > best_h:
                     best_h = h
-    return best_h if best_h > -4.5 else 0.0
+    return best_h if best_h > -4.5 else -99.0
 
 def _ray_tri_hit(orig, d_vec, v0, v1, v2, max_t):
     ox, oy, oz = orig
@@ -115,43 +124,39 @@ def _ray_tri_hit(orig, d_vec, v0, v1, v2, max_t):
     x0, y0, z0 = v0
     x1, y1, z1 = v1
     x2, y2, z2 = v2
-
     e1x, e1y, e1z = x1 - x0, y1 - y0, z1 - z0
     e2x, e2y, e2z = x2 - x0, y2 - y0, z2 - z0
-
     hx = dy * e2z - dz * e2y
     hy = dz * e2x - dx * e2z
     hz = dx * e2y - dy * e2x
-
     a = e1x * hx + e1y * hy + e1z * hz
     if -1e-6 < a < 1e-6:
         return False
     f = 1.0 / a
-
     sx, sy, sz = ox - x0, oy - y0, oz - z0
     u = f * (sx * hx + sy * hy + sz * hz)
     if u < 0.0 or u > 1.0:
         return False
-
     qx = sy * e1z - sz * e1y
     qy = sz * e1x - sx * e1z
     qz = sx * e1y - sy * e1x
-
     v = f * (dx * qx + dy * qy + dz * qz)
     if v < 0.0 or u + v > 1.0:
         return False
-
     t = f * (e2x * qx + e2y * qy + e2z * qz)
     return 0.0 <= t <= max_t
 
 def is_blocked_3d_world(x: float, y: float, z_feet: float = 0.0, crouching: bool = False, radius: float = 0.16) -> bool:
     if not _WALL_TRIS_GRID:
         return False
-    if z_feet > 2.25 or not has_valid_floor(x, y):
+    if z_feet > 2.15:
         return True
+    # Если под новой точкой нет пола (край карты / пустота) — не пускаем туда игрока
+    if get_floor_height_3d(x, y, z_feet + 0.5) < -4.0:
+        return True
+
     gx, gz = int(math.floor(x)), int(math.floor(y))
-    # Проверяем 8 направлений вокруг игрока на высоте голени (0.20) и груди (0.30 в присяде, 0.48 стоя)
-    h_levels = (z_feet + 0.20, z_feet + 0.30) if crouching else (z_feet + 0.20, z_feet + 0.48)
+    h_levels = (z_feet + 0.24, z_feet + 0.32) if crouching else (z_feet + 0.24, z_feet + 0.48)
     d45 = 0.7071
     dirs = (
         (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, -1.0),
@@ -175,6 +180,6 @@ def is_blocked_3d_world(x: float, y: float, z_feet: float = 0.0, crouching: bool
     return False
 
 SPAWNS_3D = {
-    "T": [(x, y, get_floor_height_3d(x, y, 2.0)) for x, y in SPAWNS["T"]],
-    "CT": [(x, y, get_floor_height_3d(x, y, 2.0)) for x, y in SPAWNS["CT"]],
+    "T": [(x, y, max(0.0, get_floor_height_3d(x, y, 2.0))) for x, y in SPAWNS["T"]],
+    "CT": [(x, y, max(0.0, get_floor_height_3d(x, y, 2.0))) for x, y in SPAWNS["CT"]],
 }
