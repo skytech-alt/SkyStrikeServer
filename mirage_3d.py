@@ -80,6 +80,17 @@ def _init_mesh_collision():
 
 _init_mesh_collision()
 
+
+def has_valid_floor(x: float, y: float) -> bool:
+    if not _FLOOR_GRID:
+        return True
+    gx, gz = int(math.floor(x * 4.0)), int(math.floor(y * 4.0))
+    for dx in (-1, 0, 1):
+        for dz in (-1, 0, 1):
+            if (gx + dx, gz + dz) in _FLOOR_GRID:
+                return True
+    return False
+
 def get_floor_height_3d(x: float, y: float, z_feet: float = 0.0) -> float:
     if not _FLOOR_GRID:
         return 0.0
@@ -136,6 +147,8 @@ def _ray_tri_hit(orig, d_vec, v0, v1, v2, max_t):
 def is_blocked_3d_world(x: float, y: float, z_feet: float = 0.0, crouching: bool = False, radius: float = 0.16) -> bool:
     if not _WALL_TRIS_GRID:
         return False
+    if z_feet > 2.25 or not has_valid_floor(x, y):
+        return True
     gx, gz = int(math.floor(x)), int(math.floor(y))
     # Проверяем 8 направлений вокруг игрока на высоте голени (0.20) и груди (0.30 в присяде, 0.48 стоя)
     h_levels = (z_feet + 0.20, z_feet + 0.30) if crouching else (z_feet + 0.20, z_feet + 0.48)
